@@ -21,12 +21,29 @@ production-ready; it is not evidence that they have been drilled.
 ## Rotation
 
 1. Record the current soma generation, era and commitments.
-2. Obtain a germline-approved rotation over the old and new commitments.
-3. Keep the old root until every active record has been re-sealed with the new
-   root and the new seals are verified. This is Phase 3 work; the current
-   overlay only applies the lineage change.
-4. Retire the old shares only through the existing destruction path. Warn that
-   unopened old ciphertext remains old-root readable.
+2. Obtain a germline-approved rotation plan (`rotation.plan_rotation`) over the
+   old and new commitments and choose routine or revocation mode.
+3. Run `RotationManager.reseal_batch` over active items until every item is
+   re-sealed. Batches persist atomically and can resume after a crash.
+4. Call `verify_reseal()` and require every old/new plaintext pair to match
+   before `finalize()`. Routine rotations stop on a valid veto; revocation
+   requires owner approval and quorum authorization.
+5. Call `retire_old_root()` only after finalize. Retirement is logical: old
+   shares are not physically destroyed. Retire or destroy old shares through
+   the existing independent destruction path, and warn that unopened old
+   ciphertext remains old-root readable.
+
+## Ceremony and broker operations
+
+- Run the broker with `BrokerUnixServer` on a POSIX host, socket mode 0600 and
+  peer-credential allowlisting where available; pin the broker fingerprint in
+  `BrokerClient` and keep caller private keys off the broker host.
+- Keep `AuditLog` anchored before returning authority; if anchoring fails, stop
+  privileged operations and reconcile the audit log head with the witness.
+- Ceremony requests are short lived and carry one-time certificate and nonce
+  values; approvals must come from distinct registered domain keys. Confirm the
+  worker is the intended subprocess and that no root-return action is
+  configured. A worker refusal consumes the certificate; issue a new request.
 
 ## Lost material and outages
 

@@ -48,25 +48,54 @@ tree at `C:/algo/bubble-v091/src` here).
    root separation, and ERA store shred refusal with the disclosed
    shares-rederive limit. The flow returns a named check report and
    `assert_era_flow` fails closed on any false check.
+6. **Phase 2 broker and audit** (`broker_service.py`, `broker_client.py`,
+   `audit_log.py`) — an out-of-process broker engine and Unix-socket transport
+   with hybrid-signed caller requests, per-caller operation/algorithm policy,
+   persistent nonce and rate state, request body bounds, replay refusal, and a
+   pinned-key client that checks response signatures and request binding.
+   `AuditLog` writes fsynced hybrid-signed hash-chained records and requires a
+   validated anchor receipt before `append` returns; an anchor failure rolls
+   the record back by truncation. Audit-and-anchor happens before authority is
+   returned. Signing is a software signer fixture, not an HSM claim.
+7. **Phase 3 separate-host witness** (`witness.py`) — a durable monotonic head
+   witness with its own key and store. It refuses same-host construction,
+   rollback, sequence gaps and same-sequence digest conflicts, returns
+   verifiable signed receipts and treats an identical retry as idempotent.
+   Host separation is enforced on declared host names; this is an in-process
+   reference seam, not remote attestation.
+8. **Phase 3 ceremony and rotation** (`ceremony.py`, `ceremony_worker.py`,
+   `rotation.py`) — a short-lived ceremony request bound to signed distinct
+   domain approvals, one-time certificate and nonce replay state; a separate
+   worker subprocess reconstructs the root only transiently through frozen
+   `era_custody` and returns scoped era-key, seal or open results, refusing
+   root-return actions and wrong root commitments. Rotation re-seals items in
+   resumable persisted batches, verifies old/new plaintext equality before
+   finalize and retirement, enforces routine vetoes, and requires owner plus
+   quorum authorisation for revocations. Retirement is logical: old shares are
+   not physically destroyed.
 
 ## Honest limits
 
 - Software custody, not hardware non-exportability: a host holding a threshold
   of shares, or a compromised quorum/ceremony host, can still reconstruct what
-  it is authorised to use.
+  it is authorised to use. The ceremony worker is a separate subprocess on the
+  same host by default; it is not a separate security domain or HSM.
 - The governance key is a single in-memory key pair in these fixtures. A
   production germline needs threshold custody; otherwise its compromise is a
   denial-of-service or malicious-rotation risk.
 - Phase and domain identities are registered metadata, not remote attestation.
   A missing surfacing record proves only that nothing was submitted.
-- The anchor parameter is a local callable interface, not evidence of an
-  external witness. A production deployment must supply a separately operated
-  anchor and authenticate its receipt format.
+- The witness and audit anchor are reference implementations on declared host
+  names. A production deployment must operate the witness on an independently
+  controlled host and key and supply a real external anchor transport.
 - The production profile validates declarations. Reachability booleans,
   topology, provider kind and file modes are not live probes; deployment
-  preflight must observe them. The out-of-process broker service, ceremony
-  worker, rotation re-seal and external witness are follow-on Phases 2 and 3,
-  not implemented here.
+  preflight must observe them. The broker Unix transport requires `AF_UNIX`
+  (POSIX); the software signer and in-process witness are test seams, not
+  production assurance.
+- Rotation retirement does not erase old shares. Old ciphertext remains
+  readable with the old root until re-sealed and the old shares are destroyed
+  through the existing independent destruction path.
 - No physical-entropy, AI-proof, quantum-proof or hardware-equivalence claim is
   made. The hybrid signatures use library CSPRNG keys and fail closed when
   ML-DSA-65 is unavailable.
@@ -86,8 +115,9 @@ bubble-production-check --profile examples/production-profile.json \
   --topology examples/production-topology.json --json
 ```
 
-Expected: 51 tests pass; mutation check catches all listed guards and restores
-every source file with a matching SHA-256; wheel builds locally and exposes the
+Expected: 77 tests pass (1 skipped where `AF_UNIX` is unavailable, as on
+Windows); mutation check catches all 112 listed guards and restores every
+source file with a matching SHA-256; wheel builds locally and exposes the
 `bubble-production-check` console script.
 
 Docs: [production hardening overview](docs/PRODUCTION-HARDENING.md),

@@ -22,4 +22,11 @@ py-modules = [
     "surfacing",
     "production_profile",
     "era_production_flow",
+    "audit_log",
+    "witness",
+    "broker_service",
+    "broker_client",
+    "ceremony",
+    "ceremony_worker",
+    "rotation",
 ]

@@ -64,6 +64,63 @@ The profile checks declarations. It does not itself perform network probes or
 inspect live filesystem modes, and it does not authenticate the declared
 topology. Those are Phase 2/3/4 controls.
 
+## Phase 2: broker, audit and pinned client
+
+`broker_service.py` and `broker_client.py` add the authenticated broker path:
+
+- Callers sign a canonical request payload (protocol, caller id, operation,
+  key id, algorithm, 64-hex nonce, timestamp, body, body digest) with the
+  existing hybrid Ed25519 + ML-DSA-65 helpers. The broker looks up the caller
+  policy, verifies the signature, rejects unknown callers, disallowed
+  operations/algorithms, stale timestamps, oversized or malformed bodies and
+  digest mismatches before consuming state.
+- `BrokerState` persists nonces and per-caller rate timestamps atomically so
+  replay and rate refusals survive a broker restart. Refusals are audited with
+  `policy_refusal` records.
+- Every authorized operation writes and anchors an audit record before any
+  signing or ceremony authority is returned. `AuditLog` fsyncs each canonical
+  record, checks the chain, verifies the anchor receipt shape/binding and
+  truncates the record back if anchoring fails, raising `AuditAnchorError`
+  without advancing the held head. The broker signs no response on that path.
+- Responses are hybrid-signed by the broker, carry the request digest, and are
+  checked by `BrokerClient` against the pinned 64-hex broker fingerprint and
+  the original request. Substituted, wrongly signed or misdirected responses
+  are refused. `BrokerUnixServer` uses an `AF_UNIX` socket, mode 0600 and
+  optional peer-credential allowlisting.
+
+This is a software signing fixture and a local Unix transport, not an HSM or a
+TLS mTLS deployment. The profile's broker declarations still require a
+production deployment to operate the broker and signer outside custodian
+hosts.
+
+## Phase 3: witness, ceremony and rotation
+
+- `witness.py` is a durable monotonic head witness with its own hybrid key and
+  JSON store. Construction refuses a witness host equal to the declared broker
+  host; anchoring requires genesis sequence 1, refuses rollback, sequence gaps
+  and same-sequence digest conflicts, treats an identical retry as idempotent
+  and signs a receipt verifiable with the witness public key. Host separation
+  is on declared host names and is not remote attestation.
+- `ceremony.py` validates a short-lived request bound to the ceremony policy
+  (allowed action, target era, topology, root commitment, certificate id,
+  nonce and timestamp), verifies at least `k` distinct registered domain
+  approvals over the exact request digest, consumes the one-time certificate
+  and nonce in durable state, then invokes `ceremony_worker.py` as a separate
+  subprocess. The worker reconstructs the root only inside frozen
+  `era_custody.RootCustody` for one scoped operation (`derive_era_key`,
+  `seal`, `open`) and returns only that result. Root-return actions, mismatched
+  root commitments and below-threshold shard sets fail closed. The worker is a
+  separate process on the same host by default; software memory wiping is best
+  effort and not HSM equivalence.
+- `rotation.py` plans a germline-approved rotation, re-seals active items in
+  resumable persisted batches, and stores ciphertexts, habitat and commitments
+  but no root material. `verify_reseal` opens every old and new ciphertext and
+  compares plaintext. `finalize` verifies before applying the lineage change
+  and enforces governance: routine rotations are blocked by a valid veto,
+  while revocation requires both owner approval and quorum authorization.
+  `retire_old_root` refuses before finalize and marks the old root retired
+  logically; it never claims the old shares were destroyed.
+
 ## Complete ERA flow (Phase 1 integration)
 
 `era_production_flow.py` wires the production overlays through the frozen ERA
@@ -86,10 +143,11 @@ primitives:
 - Frozen epoch store seal verification and shred refusal, with the disclosed
   limitation that shares still rederive the key.
 
-The flow is a local integration and test harness. It does not add a broker
-service, external witness, or destructive key erasure. Its report exposes
-every named check so a red-team probe can exercise the complete path rather
-than only isolated modules.
+The Phase 1 flow is a local integration and test harness; Phases 2 and 3 add
+the broker, audit, witness, ceremony and rotation controls as separate tested
+modules, integrated in `tests/test_phase23_integration.py`. It does not add
+destructive key erasure. Its report exposes every named check so a red-team
+probe can exercise the complete path rather than only isolated modules.
 
 ## What is explicitly rejected or deferred
 
@@ -99,6 +157,8 @@ than only isolated modules.
 - Automatic destruction from an observed contradiction (the "cavitation"
   proposal) is not implemented: a bug could burn an era and it conflicts with
   destruction-by-quorum semantics.
-- External witness operation, threshold governance ceremonies and an
-  out-of-process broker are follow-on production work; the anchor callable and
-  single in-memory key pairs here are test seams, not production assurance.
+- Running the witness as a truly independent service on separately operated
+  hardware, threshold custody of the germline key, TLS mTLS transport and a
+  production signer integration are deployment work; the in-process witness,
+  single in-memory key pairs, Unix transport and software signer here are
+  reference seams, not production assurance.

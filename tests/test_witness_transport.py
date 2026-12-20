@@ -649,6 +649,22 @@ def test_witness_client_refuses_wrong_witness_reply_shapes(tmp_path):
         thread.join(timeout=3)
 
 
+def test_witness_client_wraps_json_limit_and_deep_nesting_errors(tmp_path):
+    pki = _pki(tmp_path)
+    witness = _witness(tmp_path)
+    for response in (
+        b'{"schema":"bubble-production-witness-rpc-v1","ok":true,"receipt":'
+        + b"9" * 5000
+        + b"}\n",
+        b"[" * 3000 + b"0" + b"]" * 3000 + b"\n",
+    ):
+        port, thread = _one_shot_tls_responder(pki, response)
+        client = _client(pki, port, witness.public)
+        with pytest.raises(WC.WitnessClientError):
+            client.checkpoint("broker-audit")
+        thread.join(timeout=3)
+
+
 def test_witness_client_refuses_oversized_response(tmp_path):
     pki = _pki(tmp_path)
     witness = _witness(tmp_path)

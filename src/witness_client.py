@@ -116,7 +116,7 @@ def _decode_response(raw: bytes) -> dict[str, Any]:
         raise WitnessClientError("witness returned no response")
     try:
         response = json.loads(line.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+    except (UnicodeDecodeError, ValueError, RecursionError) as exc:
         raise WitnessClientError("witness response is not JSON") from exc
     if type(response) is not dict:
         raise WitnessClientError("witness response is not an object")

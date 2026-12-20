@@ -153,7 +153,7 @@ def _decode_request(
         return None
     try:
         request = json.loads(line.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
+    except (UnicodeDecodeError, ValueError, RecursionError):
         return None
     if type(request) is not dict:
         return None

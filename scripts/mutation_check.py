@@ -1263,6 +1263,13 @@ MUTATIONS.extend(
             "test": "tests/test_witness_transport.py::test_witness_client_refuses_wrong_witness_reply_shapes",
         },
         {
+            "id": "witness-client-skip-json-error-wrap",
+            "file": "src/witness_client.py",
+            "old": "    except (UnicodeDecodeError, ValueError, RecursionError) as exc:\n        raise WitnessClientError(\"witness response is not JSON\") from exc",
+            "new": "    except (UnicodeDecodeError,) as exc:\n        raise WitnessClientError(\"witness response is not JSON\") from exc",
+            "test": "tests/test_witness_transport.py::test_witness_client_wraps_json_limit_and_deep_nesting_errors",
+        },
+        {
             "id": "witness-client-skip-total-deadline",
             "file": "src/witness_client.py",
             "old": "                    while total <= MAX_WITNESS_RESPONSE_BYTES:\n                        tls.settimeout(_remaining_timeout(deadline))\n                        chunk = tls.recv(4096)",

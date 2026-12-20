@@ -89,12 +89,19 @@ topology. Those are Phase 2/3/4 controls.
   checked by `BrokerClient` against the pinned 64-hex broker fingerprint and
   the original request. Substituted, wrongly signed or misdirected responses
   are refused. `BrokerUnixServer` uses an `AF_UNIX` socket, mode 0600 and
-  optional peer-credential allowlisting.
+  optional peer-credential allowlisting. `BrokerTLSServer` and
+  `BrokerTLSClientTransport` in `transport_tls.py` add TLS 1.3 mutual
+  authentication with explicit CA files, server name/SAN verification,
+  client-certificate EKU/expiry checks, exact single Common Name matching the
+  signed caller id, disabled session tickets, bounded framing and owner-only
+  private key file checks on POSIX; the signed requests and pinned broker
+  response checks still apply.
 
-This is a software signing fixture and a local Unix transport, not an HSM or a
-TLS mTLS deployment. The profile's broker declarations still require a
-production deployment to operate the broker and signer outside custodian
-hosts.
+This is a software signing fixture and local Unix/TLS transports, not an HSM or
+a complete production deployment. CRL/OCSP revocation, remote witness and the
+KMS/PKCS#11 signer adapters remain open. The profile's broker declarations
+still require a production deployment to operate the broker and signer outside
+custodian hosts.
 
 ## Phase 3: witness, ceremony and rotation
 
@@ -166,7 +173,8 @@ probe can exercise the complete path rather than only isolated modules.
   proposal) is not implemented: a bug could burn an era and it conflicts with
   destruction-by-quorum semantics.
 - Running the witness as a truly independent service on separately operated
-  hardware, threshold custody of the germline key, TLS mTLS transport and a
-  production signer integration are deployment work; the in-process witness,
-  single in-memory key pairs, Unix transport and software signer here are
-  reference seams, not production assurance.
+  hardware, threshold custody of the germline key, CRL/OCSP transport
+  revocation and a production signer integration are deployment work; the
+  in-process witness, single in-memory key pairs, Unix/TLS reference
+  transports and software signer here are reference seams, not production
+  assurance.

@@ -20,6 +20,7 @@ package-dir = {"" = "src"}
 py-modules = [
     "production_common",
     "signer_adapter",
+    "transport_tls",
     "germline_soma",
     "amphibious_quorum",
     "surfacing",

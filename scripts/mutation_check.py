@@ -866,9 +866,16 @@ MUTATIONS.extend(
         {
             "id": "signer-skip-key-ref-check",
             "file": "src/broker_service.py",
-            "old": "            if not isinstance(signer.key_ref, KeyRef):\n                raise BrokerPolicyError(\"signer key reference is invalid\")",
+            "old": "            if not isinstance(key_ref, KeyRef):\n                raise BrokerPolicyError(\"signer key reference is invalid\")",
             "new": "            if False:\n                raise BrokerPolicyError(\"signer key reference is invalid\")",
             "test": "tests/test_signer_adapter.py::test_broker_refuses_non_adapter_or_mismatched_signer",
+        },
+        {
+            "id": "signer-skip-key-ref-key-id-match",
+            "file": "src/broker_service.py",
+            "old": "            if key_ref.key_id != key_id:\n                raise BrokerPolicyError(\n                    \"signer key reference key_id does not match\"\n                )",
+            "new": "            if False:\n                raise BrokerPolicyError(\n                    \"signer key reference key_id does not match\"\n                )",
+            "test": "tests/test_signer_adapter.py::test_broker_refuses_key_ref_key_id_mismatch",
         },
         {
             "id": "signer-skip-key-id-match",
@@ -878,10 +885,17 @@ MUTATIONS.extend(
             "test": "tests/test_signer_adapter.py::test_broker_refuses_non_adapter_or_mismatched_signer",
         },
         {
+            "id": "signer-skip-binding-check",
+            "file": "src/broker_service.py",
+            "old": "            if not self._signer_binding_current(key_id, signer):\n                return self._refuse(\"sign provider binding changed\", **base)",
+            "new": "            if False:\n                return self._refuse(\"sign provider binding changed\", **base)",
+            "test": "tests/test_signer_adapter.py::test_broker_refuses_post_construction_signer_mutation",
+        },
+        {
             "id": "signer-skip-health-check",
             "file": "src/broker_service.py",
-            "old": "        if signer is not None and not self._signer_healthy(signer):",
-            "new": "        if False:",
+            "old": "            if not self._signer_healthy(signer):",
+            "new": "            if False:",
             "test": "tests/test_signer_adapter.py::test_broker_refuses_unhealthy_adapter_without_calling_sign",
         },
         {
@@ -894,9 +908,16 @@ MUTATIONS.extend(
         {
             "id": "signer-skip-statement-verification",
             "file": "src/broker_service.py",
-            "old": "            if not verify_signed_statement(\n                statement, signer.public, expected_era=0\n            ):",
-            "new": "            if False:",
-            "test": "tests/test_signer_adapter.py::test_broker_refuses_adapter_returning_invalid_statement",
+            "old": "        if public is None or not verify_signed_statement(\n            statement, public, expected_era=0\n        ):",
+            "new": "        if False:",
+            "test": "tests/test_signer_adapter.py::test_broker_refuses_statement_signed_by_wrong_key_with_matching_payload",
+        },
+        {
+            "id": "signer-skip-payload-binding",
+            "file": "src/broker_service.py",
+            "old": "        return (\n            isinstance(statement, dict)\n            and statement.get(\"payload\") == {\"message_hex\": message.hex()}\n        )",
+            "new": "        return isinstance(statement, dict)",
+            "test": "tests/test_signer_adapter.py::test_broker_binds_statement_payload_to_requested_message",
         },
         {
             "id": "signer-keyref-skip-key-id-check",

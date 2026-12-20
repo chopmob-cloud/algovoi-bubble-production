@@ -9,12 +9,12 @@ the ERA custody format.
 
 | Member | Contract |
 |---|---|
-| `algorithm_id` | Must equal `bubble-production-hybrid-v1`; any other value is refused at broker construction. |
-| `key_id` | Stable bounded token matching the broker's signer map key. |
-| `key_ref` | A `KeyRef(key_id, version)` value; no private key material cross the boundary. |
-| `public` | `HybridPublicKey` with Ed25519 and ML-DSA-65 public keys. |
+| `algorithm_id` | Must equal `bubble-production-hybrid-v1`; any other value is refused at broker construction, and later mutation is refused before approval. |
+| `key_id` | Stable bounded token matching the broker's signer map key; `key_ref.key_id` must also match. |
+| `key_ref` | A `KeyRef(key_id, version)` value; no private key material crosses the boundary, and the reference is pinned at construction. |
+| `public` | `HybridPublicKey` with Ed25519 and ML-DSA-65 public keys; the key is pinned at construction and used for verification. |
 | `health()` | Returns exactly `True` only while the provider is ready to sign. Any other value, or an exception, refuses the operation. |
-| `sign(message)` | Returns a hybrid-signed statement over non-empty bytes. The broker verifies it under `public` before returning authority. |
+| `sign(message)` | Returns a hybrid-signed statement over non-empty bytes with payload `{"message_hex": message.hex()}`. The broker verifies it under the pinned `public` key before returning authority. |
 
 `KeyRef` carries an opaque identifier and version only. Private key bytes,
 PKCS#11 session handles and KMS credentials stay inside the adapter object and
@@ -29,14 +29,21 @@ that use `broker_service.SoftwareSigner` keep the same class, re-exported from
 
 ## Broker behaviour
 
-- Signer type, algorithm, key reference and key identifier are checked when
-  `BrokerEngine` is constructed.
+- Signer type, algorithm, key reference, key identifier and public key are
+  checked and pinned when `BrokerEngine` is constructed. A post-construction
+  change to the adapter's identity, key reference or public key is refused with
+  `sign provider binding changed` before approval or signing.
+- A signing statement must verify under the pinned public key and its payload
+  must equal exactly `{"message_hex": <requested message hex>}`; a replayed,
+  wrong-key, malformed or differently bound statement is refused with
+  `sign provider returned invalid statement`.
 - An unhealthy adapter or a health exception refuses `public_key` and `sign`
   with `sign provider unavailable`; the refusal is audited and `sign` is not
-  called.
-- A statement that does not verify under the adapter's `public` key is refused
-  with `sign provider returned invalid statement` and is never returned as
-  authority.
+  called. A raising adapter `public` property is refused without an uncaught
+  broker crash.
+- A refused `sign` leaves only the refusal audit record, never an authorised
+  sign record. A successful sign is audited and anchored before the response
+  is returned; an anchor failure rolls back and returns no authority.
 - The broker does not import vendor KMS or PKCS#11 libraries into the caller
   process; later adapters must keep provider failures inside the adapter.
 

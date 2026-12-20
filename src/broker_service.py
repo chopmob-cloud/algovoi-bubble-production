@@ -282,6 +282,9 @@ class BrokerEngine:
                 raise BrokerPolicyError("duplicate caller_id")
             callers_map[caller.caller_id] = caller
         signers_map = dict(signers or {})
+        signer_bindings: dict[
+            str, tuple[KeyRef, str, HybridPublicKey | None]
+        ] = {}
         for key_id, signer in signers_map.items():
             if not isinstance(key_id, str) or not _TOKEN_RE.match(key_id):
                 raise BrokerPolicyError("signer key_id is invalid")
@@ -289,16 +292,35 @@ class BrokerEngine:
                 raise BrokerPolicyError("signer must implement SignerProvider")
             if signer.algorithm_id != SIGN_ALGORITHM:
                 raise BrokerPolicyError("signer algorithm is not supported")
-            if not isinstance(signer.key_ref, KeyRef):
+            key_ref = signer.key_ref
+            if not isinstance(key_ref, KeyRef):
                 raise BrokerPolicyError("signer key reference is invalid")
+            if key_ref.key_id != key_id:
+                raise BrokerPolicyError(
+                    "signer key reference key_id does not match"
+                )
             if signer.key_id != key_id:
                 raise BrokerPolicyError("signer must match its key_id")
+            try:
+                signer_public = signer.public
+            except Exception:
+                signer_public = None
+            if signer_public is not None and not isinstance(
+                signer_public, HybridPublicKey
+            ):
+                raise BrokerPolicyError("signer public key is invalid")
+            signer_bindings[key_id] = (
+                key_ref,
+                signer.algorithm_id,
+                signer_public,
+            )
         self._broker_keypair = broker_keypair
         self._public = broker_keypair.public
         self._callers = callers_map
         self._audit = audit
         self._state = BrokerState(state_path)
         self._signers = signers_map
+        self._signer_bindings = signer_bindings
         self._ceremony_handler = ceremony_handler
         self._rate_limit = rate_limit
         self._rate_window = rate_window
@@ -313,6 +335,44 @@ class BrokerEngine:
     @property
     def fingerprint(self) -> str:
         return key_fingerprint(self._public)
+
+    def _signer_binding_current(
+        self, key_id: str, signer: SignerProvider
+    ) -> bool:
+        binding = self._signer_bindings.get(key_id)
+        if binding is None:
+            return False
+        key_ref, algorithm_id, public = binding
+        if public is None:
+            return False
+        try:
+            return (
+                signer.key_id == key_id
+                and signer.key_ref == key_ref
+                and signer.algorithm_id == algorithm_id
+                and signer.public == public
+            )
+        except Exception:
+            return False
+
+    def _signer_public_for(self, key_id: str) -> HybridPublicKey | None:
+        binding = self._signer_bindings.get(key_id)
+        return binding[2] if binding is not None else None
+
+    def _statement_binds_message(
+        self,
+        statement: Any,
+        public: HybridPublicKey | None,
+        message: bytes,
+    ) -> bool:
+        if public is None or not verify_signed_statement(
+            statement, public, expected_era=0
+        ):
+            return False
+        return (
+            isinstance(statement, dict)
+            and statement.get("payload") == {"message_hex": message.hex()}
+        )
 
     def _signer_healthy(self, signer: SignerProvider) -> bool:
         try:
@@ -487,8 +547,11 @@ class BrokerEngine:
         if state_error:
             return self._refuse(state_error, **base)
 
-        if signer is not None and not self._signer_healthy(signer):
-            return self._refuse("sign provider unavailable", **base)
+        if signer is not None:
+            if not self._signer_binding_current(key_id, signer):
+                return self._refuse("sign provider binding changed", **base)
+            if not self._signer_healthy(signer):
+                return self._refuse("sign provider unavailable", **base)
 
         if operation == "health":
             self._audit.append(
@@ -509,6 +572,9 @@ class BrokerEngine:
 
         if operation == "public_key":
             assert signer is not None
+            public = self._signer_public_for(key_id)
+            if public is None:
+                return self._refuse("sign provider unavailable", **base)
             self._audit.append(
                 record_type="public_key",
                 caller=caller_id,
@@ -523,7 +589,7 @@ class BrokerEngine:
                 result={
                     "key_id": key_id,
                     "algorithm": algorithm,
-                    "public_key": signer.public.to_dict(),
+                    "public_key": public.to_dict(),
                 },
                 error="",
                 request_digest=request_digest,
@@ -531,6 +597,22 @@ class BrokerEngine:
 
         if operation == "sign":
             assert signer is not None and message is not None
+            try:
+                statement = signer.sign(message)
+            except Exception:
+                return self._refuse(
+                    "sign provider failed",
+                    message_digest=message_digest,
+                    **base,
+                )
+            if not self._statement_binds_message(
+                statement, self._signer_public_for(key_id), message
+            ):
+                return self._refuse(
+                    "sign provider returned invalid statement",
+                    message_digest=message_digest,
+                    **base,
+                )
             self._audit.append(
                 record_type="sign",
                 caller=caller_id,
@@ -541,22 +623,6 @@ class BrokerEngine:
                 message_digest=message_digest,
                 outcome="authorized",
             )
-            try:
-                statement = signer.sign(message)
-            except Exception:
-                return self._refuse(
-                    "sign provider failed",
-                    message_digest=message_digest,
-                    **base,
-                )
-            if not verify_signed_statement(
-                statement, signer.public, expected_era=0
-            ):
-                return self._refuse(
-                    "sign provider returned invalid statement",
-                    message_digest=message_digest,
-                    **base,
-                )
             return self._response(
                 ok=True,
                 result={

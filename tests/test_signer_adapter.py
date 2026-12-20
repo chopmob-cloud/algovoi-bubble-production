@@ -73,11 +73,15 @@ class RecordingSigner(SA.SignerProvider):
         key_version="1",
         healthy=True,
         corrupt_statement=False,
+        public_raises=False,
+        sign_impl=None,
     ):
         self._ref = SA.KeyRef(key_id, key_version)
         self._keypair = keypair
         self._healthy = healthy
         self._corrupt_statement = corrupt_statement
+        self._public_raises = public_raises
+        self._sign_impl = sign_impl
         self.calls = []
 
     @property
@@ -90,6 +94,8 @@ class RecordingSigner(SA.SignerProvider):
 
     @property
     def public(self):
+        if self._public_raises:
+            raise RuntimeError("adapter public unavailable")
         return self._keypair.public
 
     def health(self):
@@ -99,6 +105,8 @@ class RecordingSigner(SA.SignerProvider):
 
     def sign(self, message):
         self.calls.append(message)
+        if self._sign_impl is not None:
+            return self._sign_impl(message)
         statement = PC.sign_payload(
             self._keypair, {"message_hex": message.hex()}, era=0
         )
@@ -178,6 +186,14 @@ def test_broker_refuses_non_adapter_or_mismatched_signer(tmp_path):
     with pytest.raises(BS.BrokerPolicyError):
         _setup_with_signer(tmp_path / "key", wrong_key)
 
+    class MismatchedKeyIdSigner(RecordingSigner):
+        @property
+        def key_id(self):
+            return "other"
+
+    with pytest.raises(BS.BrokerPolicyError, match="must match its key_id"):
+        _setup_with_signer(tmp_path / "key-id", MismatchedKeyIdSigner("k1", keypair))
+
     class WrongAlgorithmSigner(RecordingSigner):
         algorithm_id = "other-algorithm"
 
@@ -244,3 +260,154 @@ def test_broker_refuses_adapter_returning_invalid_statement(tmp_path):
     assert response["error"] != "sign provider failed"
     assert adapter.calls == [b"hello"]
     assert audit.verify()[-1]["payload"]["outcome"] == "refused"
+
+
+def test_broker_refuses_statement_signed_by_wrong_key_with_matching_payload(
+    tmp_path,
+):
+    adapter_keypair = PC.HybridKeyPair.generate()
+    attacker_keypair = PC.HybridKeyPair.generate()
+    adapter = RecordingSigner(
+        "k1",
+        adapter_keypair,
+        sign_impl=lambda message: PC.sign_payload(
+            attacker_keypair, {"message_hex": message.hex()}, era=0
+        ),
+    )
+    _engine, client, audit = _setup_with_signer(tmp_path, adapter)
+    response = client.request(
+        "sign", key_id="k1", body={"message_hex": b"hello".hex()}
+    )
+    assert response["ok"] is False
+    assert "invalid statement" in response["error"]
+    records = audit.verify()
+    assert records[-1]["payload"]["outcome"] == "refused"
+    assert not any(
+        record["payload"]["outcome"] == "authorized" for record in records
+    )
+
+
+def test_broker_refuses_key_ref_key_id_mismatch(tmp_path):
+    keypair = PC.HybridKeyPair.generate()
+
+    class MismatchedKeyRefSigner(RecordingSigner):
+        @property
+        def key_ref(self):
+            return SA.KeyRef("k9", "1")
+
+    with pytest.raises(BS.BrokerPolicyError, match="key reference"):
+        _setup_with_signer(
+            tmp_path, MismatchedKeyRefSigner("k1", keypair)
+        )
+
+
+def test_broker_binds_statement_payload_to_requested_message(tmp_path):
+    keypair = PC.HybridKeyPair.generate()
+    captured = {}
+
+    def replay(message):
+        if "statement" not in captured:
+            captured["statement"] = PC.sign_payload(
+                keypair, {"message_hex": message.hex()}, era=0
+            )
+        return captured["statement"]
+
+    adapter = RecordingSigner("k1", keypair, sign_impl=replay)
+    _engine, client, audit = _setup_with_signer(tmp_path / "replay", adapter)
+    first = client.request(
+        "sign", key_id="k1", body={"message_hex": b"\x11\x11".hex()}
+    )
+    assert first["ok"] is True
+    second = client.request(
+        "sign", key_id="k1", body={"message_hex": b"\x22\x22".hex()}
+    )
+    assert second["ok"] is False
+    assert "invalid statement" in second["error"]
+    assert audit.verify()[-1]["payload"]["outcome"] == "refused"
+
+    keypair2 = PC.HybridKeyPair.generate()
+    unrelated = RecordingSigner(
+        "k1",
+        keypair2,
+        sign_impl=lambda message: PC.sign_payload(
+            keypair2, {"unrelated": "payload"}, era=0
+        ),
+    )
+    _engine2, client2, audit2 = _setup_with_signer(
+        tmp_path / "unrelated", unrelated
+    )
+    response = client2.request(
+        "sign", key_id="k1", body={"message_hex": b"abcd".hex()}
+    )
+    assert response["ok"] is False
+    assert "invalid statement" in response["error"]
+    assert audit2.verify()[-1]["payload"]["outcome"] == "refused"
+
+
+def test_broker_refuses_post_construction_signer_mutation(tmp_path):
+    keypair = PC.HybridKeyPair.generate()
+    adapter = RecordingSigner("k1", keypair)
+    _engine, client, _audit = _setup_with_signer(tmp_path / "key", adapter)
+    before = client.request(
+        "sign", key_id="k1", body={"message_hex": b"hello".hex()}
+    )
+    assert before["ok"] is True
+    adapter._keypair = PC.HybridKeyPair.generate()
+    after = client.request(
+        "sign", key_id="k1", body={"message_hex": b"hello".hex()}
+    )
+    assert after["ok"] is False
+    assert "binding changed" in after["error"]
+    assert adapter.calls == [b"hello"]
+
+    adapter2 = RecordingSigner("k1", PC.HybridKeyPair.generate())
+    _engine2, client2, _audit2 = _setup_with_signer(
+        tmp_path / "identity", adapter2
+    )
+    adapter2._ref = SA.KeyRef("k9", "1")
+    adapter2.algorithm_id = "rogue-algorithm"
+    changed = client2.request(
+        "sign", key_id="k1", body={"message_hex": b"hello".hex()}
+    )
+    assert changed["ok"] is False
+    assert "binding changed" in changed["error"]
+    assert adapter2.calls == []
+
+
+def test_broker_refuses_public_key_when_adapter_public_raises(tmp_path):
+    adapter = RecordingSigner(
+        "k1", PC.HybridKeyPair.generate(), public_raises=True
+    )
+    _engine, client, audit = _setup_with_signer(tmp_path, adapter)
+    response = client.request("public_key", key_id="k1", body={})
+    assert response["ok"] is False
+    records = audit.verify()
+    assert records
+    assert records[-1]["payload"]["outcome"] == "refused"
+    assert not any(
+        record["payload"]["outcome"] == "authorized" for record in records
+    )
+
+
+def test_broker_refused_sign_leaves_no_authorized_sign_record(tmp_path):
+    def boom(message):
+        raise RuntimeError("adapter signing exploded")
+
+    cases = (
+        ("invalid", lambda message: None),
+        ("raised", boom),
+    )
+    for label, sign_impl in cases:
+        adapter = RecordingSigner(
+            "k1", PC.HybridKeyPair.generate(), sign_impl=sign_impl
+        )
+        _engine, client, audit = _setup_with_signer(tmp_path / label, adapter)
+        response = client.request(
+            "sign", key_id="k1", body={"message_hex": b"hello".hex()}
+        )
+        assert response["ok"] is False
+        records = audit.verify()
+        assert [
+            (r["payload"]["record_type"], r["payload"]["outcome"])
+            for r in records
+        ] == [("policy_refusal", "refused")]

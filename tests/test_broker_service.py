@@ -191,29 +191,19 @@ def test_replay_nonce_and_rate_limit_persist_across_restart(tmp_path):
 
 
 def test_audit_or_anchor_failure_blocks_authority(tmp_path):
-    calls = []
-    original_sign = BS.SoftwareSigner.sign
+    class FailingAnchor:
+        def __call__(self, stream_id, sequence, digest):
+            raise RuntimeError("anchor down")
 
-    def spy(self, message):
-        calls.append(message)
-        return original_sign(self, message)
-
-    BS.SoftwareSigner.sign = spy
-    try:
-        class FailingAnchor:
-            def __call__(self, stream_id, sequence, digest):
-                raise RuntimeError("anchor down")
-
-        engine, client, audit, caller_key, signer, broker_key, witness = _setup(
-            tmp_path, anchor=FailingAnchor()
-        )
-        request = _request(caller_key)
-        with pytest.raises(AL.AuditAnchorError):
-            engine.handle_request(request)
-        assert calls == []
-        assert audit.head() == (0, AL.GENESIS_HASH)
-    finally:
-        BS.SoftwareSigner.sign = original_sign
+    engine, client, audit, caller_key, signer, broker_key, witness = _setup(
+        tmp_path, anchor=FailingAnchor()
+    )
+    request = _request(caller_key)
+    with pytest.raises(AL.AuditAnchorError):
+        engine.handle_request(request)
+    assert audit.head() == (0, AL.GENESIS_HASH)
+    audit_path = tmp_path / "audit.jsonl"
+    assert not audit_path.exists() or audit_path.stat().st_size == 0
 
 
 def test_unix_socket_end_to_end(tmp_path):

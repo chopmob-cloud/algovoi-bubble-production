@@ -1220,3 +1220,136 @@ def test_tls_transport_refuses_incomplete_or_invalid_configuration(tmp_path):
             certfile=pki["client_cert"],
             keyfile=pki["client_key"],
         )
+
+
+def _trickle_tls_responder(pki, payload: bytes, *, interval: float):
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_3
+    context.maximum_version = ssl.TLSVersion.TLSv1_3
+    context.verify_mode = ssl.CERT_REQUIRED
+    context.load_verify_locations(cafile=str(pki["ca_cert"]))
+    context.load_cert_chain(str(pki["server_cert"]), str(pki["server_key"]))
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+    listener.settimeout(3)
+    port = listener.getsockname()[1]
+    errors = []
+
+    def run():
+        try:
+            conn, _addr = listener.accept()
+            conn.settimeout(3)
+            with context.wrap_socket(conn, server_side=True) as tls:
+                tls.settimeout(3)
+                for index in range(len(payload)):
+                    tls.sendall(payload[index : index + 1])
+                    time.sleep(interval)
+        except Exception as exc:  # test helper records peer-close errors
+            errors.append(exc)
+        finally:
+            listener.close()
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    return port, thread, errors
+
+
+def test_tls_client_enforces_total_exchange_deadline(tmp_path):
+    pki = _pki(tmp_path)
+    port, thread, _errors = _trickle_tls_responder(
+        pki, b'{"a":1}\n', interval=0.2
+    )
+    transport = TT.BrokerTLSClientTransport(
+        "127.0.0.1",
+        port,
+        ca_file=pki["ca_cert"],
+        certfile=pki["client_cert"],
+        keyfile=pki["client_key"],
+        timeout=0.3,
+    )
+    started = time.monotonic()
+    with pytest.raises(BC.BrokerClientError):
+        transport.exchange({"probe": True})
+    elapsed = time.monotonic() - started
+    assert elapsed < 0.8
+    thread.join(timeout=3)
+
+
+def test_tls_server_enforces_total_request_deadline_and_releases_slot(tmp_path):
+    pki = _pki(tmp_path)
+    engine, broker_key, caller_key, audit = _engine(tmp_path)
+    server = _server(
+        engine,
+        pki,
+        request_timeout=0.5,
+        max_connections=1,
+    )
+    server.start()
+    try:
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.minimum_version = ssl.TLSVersion.TLSv1_3
+        context.maximum_version = ssl.TLSVersion.TLSv1_3
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_REQUIRED
+        context.load_verify_locations(cafile=str(pki["ca_cert"]))
+        context.load_cert_chain(
+            str(pki["client_cert"]), str(pki["client_key"])
+        )
+        with socket.create_connection(
+            ("127.0.0.1", server.port), timeout=3
+        ) as raw:
+            with context.wrap_socket(raw, server_hostname="127.0.0.1") as tls:
+                tls.settimeout(3)
+                started = time.monotonic()
+                sent = 0
+                for index in range(3):
+                    try:
+                        tls.sendall(b"x")
+                        sent += 1
+                    except OSError:
+                        break
+                    if index < 2:
+                        time.sleep(0.3)
+                tls.settimeout(2)
+                data = b""
+                try:
+                    while True:
+                        chunk = tls.recv(1024)
+                        if not chunk:
+                            break
+                        data += chunk
+                except OSError:
+                    pass
+                elapsed = time.monotonic() - started
+        assert sent >= 1
+        assert data == b""
+        assert elapsed < 0.9
+        assert audit.verify() == []
+        transport = TT.BrokerTLSClientTransport(
+            "127.0.0.1",
+            server.port,
+            ca_file=pki["ca_cert"],
+            certfile=pki["client_cert"],
+            keyfile=pki["client_key"],
+            timeout=2.0,
+        )
+        client = BC.BrokerClient(
+            caller_id="app-a",
+            caller_keypair=caller_key,
+            broker_public=broker_key.public,
+            pinned_fingerprint=BS.key_fingerprint(broker_key.public),
+            transport=transport,
+            clock=lambda: NOW,
+        )
+        response = client.request("health", key_id="k1", body={})
+        assert response["ok"] is True
+    finally:
+        server.stop()
+
+
+def test_remaining_timeout_refuses_expired_deadline():
+    with pytest.raises(TimeoutError):
+        TT._remaining_timeout(time.monotonic() - 0.01)
+    remaining = TT._remaining_timeout(time.monotonic() + 1.0)
+    assert 0.0 < remaining <= 1.0

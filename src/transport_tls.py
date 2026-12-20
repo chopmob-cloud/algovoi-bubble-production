@@ -160,6 +160,13 @@ def _request_caller_matches(request: Any, peer_common_name: str) -> bool:
     return caller_id == peer_common_name
 
 
+def _remaining_timeout(deadline: float) -> float:
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("TLS deadline exceeded")
+    return remaining
+
+
 class BrokerTLSClientTransport:
     """Length-bounded newline-framed broker client over TLS."""
 
@@ -199,19 +206,21 @@ class BrokerTLSClientTransport:
 
     def exchange(self, request: dict[str, Any]) -> dict[str, Any]:
         data = sats_canon.canonical_bytes(request) + b"\n"
+        deadline = time.monotonic() + self._timeout
         try:
             with socket.create_connection(
                 (self._host, self._port), timeout=self._timeout
             ) as raw:
-                raw.settimeout(self._timeout)
+                raw.settimeout(_remaining_timeout(deadline))
                 with self._context.wrap_socket(
                     raw, server_hostname=self._server_name
                 ) as tls:
-                    tls.settimeout(self._timeout)
+                    tls.settimeout(_remaining_timeout(deadline))
                     tls.sendall(data)
                     chunks = []
                     total = 0
                     while total <= MAX_RESPONSE_BYTES:
+                        tls.settimeout(_remaining_timeout(deadline))
                         chunk = tls.recv(4096)
                         if not chunk:
                             break
@@ -283,15 +292,17 @@ class BrokerTLSServer:
         return self._actual_port
 
     def _handle(self, conn: socket.socket) -> None:
+        deadline = time.monotonic() + self._request_timeout
         try:
-            conn.settimeout(self._request_timeout)
+            conn.settimeout(_remaining_timeout(deadline))
             with self._context.wrap_socket(conn, server_side=True) as tls:
-                tls.settimeout(self._request_timeout)
+                tls.settimeout(_remaining_timeout(deadline))
                 peer_common_name = _peer_common_name(tls)
                 if peer_common_name is None:
                     return
                 data = b""
                 while len(data) <= self._max_request_bytes:
+                    tls.settimeout(_remaining_timeout(deadline))
                     chunk = tls.recv(4096)
                     if not chunk:
                         break
@@ -311,6 +322,7 @@ class BrokerTLSServer:
                     return
                 with self._engine_lock:
                     response = self._engine.handle_request(request)
+                tls.settimeout(_remaining_timeout(deadline))
                 tls.sendall(sats_canon.canonical_bytes(response) + b"\n")
         except Exception:
             return

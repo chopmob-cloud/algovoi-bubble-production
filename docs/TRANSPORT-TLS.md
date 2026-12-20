@@ -29,6 +29,12 @@ evidence before authority. The broker response remains signed by the broker
 key and checked against the client's pinned 64-hex fingerprint and request
 digest.
 
+Client exchanges and server request handling use one total deadline derived
+from the configured timeout, not a per-read timeout: the remaining budget is
+re-applied before connect, TLS handshake, each read and the response send, so
+a slow-trickle peer cannot keep a connection or a `max_connections` slot alive
+past the deadline.
+
 ## Use
 
 ```python
@@ -83,6 +89,8 @@ transport enforces both a client certificate and signed requests.
 - substituted broker signing key over a valid TLS channel;
 - replayed signed request over a new TLS connection;
 - oversized request and oversized/malformed/empty broker response;
+- slow-trickle client request and slow-trickle server response exceeding the
+  total deadline, including release of the only connection slot;
 - non-owner-only private key files on POSIX (group or world bits refused);
 - invalid configuration values, missing files and hostile path objects.
 

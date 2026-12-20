@@ -86,9 +86,10 @@ tree at `C:/algo/bubble-v091/src` here).
 10. **TLS mutual-authentication transport** (`transport_tls.py`) — TLS 1.3-only
     broker channel with server and client certificate verification, CA,
     EKU/expiry, server name/SAN checks, exact client Common Name matching the
-    signed caller id, disabled session tickets, bounded request/response
-    framing, serialised engine calls and owner-only private key files on POSIX.
-    See `docs/TRANSPORT-TLS.md`; CRL/OCSP revocation is not yet implemented.
+    signed caller id, disabled session tickets, total exchange/request
+    deadlines, bounded request/response framing, serialised engine calls and
+    owner-only private key files on POSIX. See `docs/TRANSPORT-TLS.md`;
+    CRL/OCSP revocation is not yet implemented.
 
 ## Honest limits
 
@@ -132,9 +133,9 @@ bubble-production-check --profile examples/production-profile.json \
   --topology examples/production-topology.json --json
 ```
 
-Expected on Windows: 140 tests pass with 2 skipped (`AF_UNIX` unavailable and
+Expected on Windows: 143 tests pass with 2 skipped (`AF_UNIX` unavailable and
 the POSIX-only private key mode test); the Linux clean-room gate runs both
-skipped paths. The mutation check catches all 158 listed guards and restores
+skipped paths. The mutation check catches all 161 listed guards and restores
 every source file with a matching SHA-256; the wheel builds locally and
 exposes the `bubble-production-check` console script.
 

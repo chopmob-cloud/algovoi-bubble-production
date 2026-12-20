@@ -1108,6 +1108,27 @@ MUTATIONS.extend(
             "new": "        type(value) not in (bool, int, float)\n        or not math.isfinite(value)\n        or value <= 0",
             "test": "tests/test_transport_tls.py::test_tls_transport_refuses_hostile_configuration_values",
         },
+        {
+            "id": "tls-client-skip-total-deadline",
+            "file": "src/transport_tls.py",
+            "old": "                    while total <= MAX_RESPONSE_BYTES:\n                        tls.settimeout(_remaining_timeout(deadline))\n                        chunk = tls.recv(4096)",
+            "new": "                    while total <= MAX_RESPONSE_BYTES:\n                        tls.settimeout(self._timeout)\n                        chunk = tls.recv(4096)",
+            "test": "tests/test_transport_tls.py::test_tls_client_enforces_total_exchange_deadline",
+        },
+        {
+            "id": "tls-server-skip-total-deadline",
+            "file": "src/transport_tls.py",
+            "old": "                while len(data) <= self._max_request_bytes:\n                    tls.settimeout(_remaining_timeout(deadline))\n                    chunk = tls.recv(4096)",
+            "new": "                while len(data) <= self._max_request_bytes:\n                    tls.settimeout(self._request_timeout)\n                    chunk = tls.recv(4096)",
+            "test": "tests/test_transport_tls.py::test_tls_server_enforces_total_request_deadline_and_releases_slot",
+        },
+        {
+            "id": "tls-deadline-helper-never-expires",
+            "file": "src/transport_tls.py",
+            "old": "    if remaining <= 0:\n        raise TimeoutError(\"TLS deadline exceeded\")",
+            "new": "    if False:\n        raise TimeoutError(\"TLS deadline exceeded\")",
+            "test": "tests/test_transport_tls.py::test_remaining_timeout_refuses_expired_deadline",
+        },
     ]
 )
 

@@ -26,8 +26,9 @@ the ERA KDF, seal format, I9 destruction path, tag or release assets.
    `BrokerUnixServer` offers a Unix-socket transport with optional peer
    credential checks, and `BrokerTLSServer`/`BrokerTLSClientTransport` add a
    TLS 1.3 mutual-authentication channel with CA, EKU, expiry, name/SAN and
-   caller Common Name checks, disabled session tickets and bounded framing; the
-   software signer is a fixture, not production custody.
+   caller Common Name checks, disabled session tickets, total exchange/request
+   deadlines and bounded framing; the software signer is a fixture, not
+   production custody.
 4. Evidence before authority (Phases 2 and 3). `audit_log.py` writes fsynced
    hybrid-signed hash-chained records at mode 0600, authenticates the anchor
    receipt under the witness verification key, and rolls the record back on

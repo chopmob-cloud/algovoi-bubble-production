@@ -93,9 +93,9 @@ topology. Those are Phase 2/3/4 controls.
   `BrokerTLSClientTransport` in `transport_tls.py` add TLS 1.3 mutual
   authentication with explicit CA files, server name/SAN verification,
   client-certificate EKU/expiry checks, exact single Common Name matching the
-  signed caller id, disabled session tickets, bounded framing and owner-only
-  private key file checks on POSIX; the signed requests and pinned broker
-  response checks still apply.
+  signed caller id, disabled session tickets, total exchange/request
+  deadlines, bounded framing and owner-only private key file checks on POSIX;
+  the signed requests and pinned broker response checks still apply.
 
 This is a software signing fixture and local Unix/TLS transports, not an HSM or
 a complete production deployment. CRL/OCSP revocation, remote witness and the

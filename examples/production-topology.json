@@ -1,0 +1,55 @@
+{
+  "schema": "bubble-production-topology-v1",
+  "version": 1,
+  "domain_aliases": {},
+  "shares": [
+    {
+      "share_id": "s1",
+      "custodian_id": "c1",
+      "domain": "d1",
+      "host": "h1",
+      "provider": "p1",
+      "unlock_factor_id": "u1",
+      "envelope": {
+        "version": 1,
+        "kdf": "argon2id",
+        "kdf_floor": 19,
+        "kdf_ceiling": 21,
+        "salt": "1111111111111111111111111111111111111111111111111111111111111111",
+        "nonce": "a1a1a1a1a1a1a1a1a1a1a1a1"
+      }
+    },
+    {
+      "share_id": "s2",
+      "custodian_id": "c2",
+      "domain": "d2",
+      "host": "h2",
+      "provider": "p2",
+      "unlock_factor_id": "u2",
+      "envelope": {
+        "version": 1,
+        "kdf": "argon2id",
+        "kdf_floor": 19,
+        "kdf_ceiling": 21,
+        "salt": "2222222222222222222222222222222222222222222222222222222222222222",
+        "nonce": "a2a2a2a2a2a2a2a2a2a2a2a2"
+      }
+    },
+    {
+      "share_id": "s3",
+      "custodian_id": "c3",
+      "domain": "d3",
+      "host": "h3",
+      "provider": "p3",
+      "unlock_factor_id": "u3",
+      "envelope": {
+        "version": 1,
+        "kdf": "argon2id",
+        "kdf_floor": 19,
+        "kdf_ceiling": 21,
+        "salt": "3333333333333333333333333333333333333333333333333333333333333333",
+        "nonce": "a3a3a3a3a3a3a3a3a3a3a3a3"
+      }
+    }
+  ]
+}

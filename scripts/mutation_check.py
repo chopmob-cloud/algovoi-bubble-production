@@ -12,7 +12,9 @@ from __future__ import annotations
 from datetime import datetime, timezone
 import hashlib
 from pathlib import Path
+import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -135,16 +137,345 @@ MUTATIONS = [
 ]
 
 
+def _pp_mut(mutant_id: str, old: str, new: str, test: str) -> dict[str, str]:
+    return {
+        "id": mutant_id,
+        "file": "src/production_profile.py",
+        "old": old,
+        "new": new,
+        "test": "tests/test_production_profile.py::" + test,
+    }
+
+
+MUTATIONS.extend(
+    [
+        _pp_mut(
+            "profile-skip-strict-fields",
+            "    if actual != keys:",
+            "    if False:",
+            "test_unknown_fields_and_bounds_are_refused",
+        ),
+        _pp_mut(
+            "profile-skip-threshold-order",
+            "    if k > n:",
+            "    if False:",
+            "test_unknown_fields_and_bounds_are_refused",
+        ),
+        _pp_mut(
+            "profile-skip-int-bounds",
+            "    if not _is_int(value) or value < minimum or (maximum is not None and value > maximum):",
+            "    if False:",
+            "test_unknown_fields_and_bounds_are_refused",
+        ),
+        _pp_mut(
+            "profile-skip-path-normalization",
+            '    if not parts or any(part in {"", ".", ".."} for part in parts):',
+            "    if False:",
+            "test_private_file_mode_and_project_tree_refusals",
+        ),
+        _pp_mut(
+            "profile-skip-salt-format",
+            "    if not isinstance(salt, str) or not _SALT_RE.match(salt):",
+            "    if False:",
+            "test_unknown_fields_and_bounds_are_refused",
+        ),
+        _pp_mut(
+            "profile-skip-nonce-format",
+            "    if not isinstance(nonce, str) or not _NONCE_RE.match(nonce):",
+            "    if False:",
+            "test_envelope_bounds_and_unique_salts_nonces",
+        ),
+        _pp_mut(
+            "profile-skip-sandbox-provider",
+            '        if provider.sandbox_only or "sandbox" in normalized_kind:',
+            "        if False:",
+            "test_provider_policy_refusals_and_hardware_verifier",
+        ),
+        _pp_mut(
+            "profile-skip-local-broker-provider",
+            "        if normalized_kind in {",
+            "        if False and normalized_kind in {",
+            "test_provider_policy_refusals_and_hardware_verifier",
+        ),
+        _pp_mut(
+            "profile-skip-in-process-provider",
+            "        if provider.in_process:",
+            "        if False:",
+            "test_provider_policy_refusals_and_hardware_verifier",
+        ),
+        _pp_mut(
+            "profile-skip-hardware-without-verifier",
+            "            if provider.hardware_verifier is None:",
+            "            if False:",
+            "test_provider_policy_refusals_and_hardware_verifier",
+        ),
+        _pp_mut(
+            "profile-skip-hardware-verifier-independence",
+            "            elif provider.hardware_verifier == provider.id:",
+            "            elif False:",
+            "test_provider_policy_refusals_and_hardware_verifier",
+        ),
+        _pp_mut(
+            "profile-skip-unsupported-transport",
+            '        refusals.add("unsupported_transport")',
+            '        refusals.add("supported_transport")',
+            "test_broker_transport_authentication_allowlist_and_pin",
+        ),
+        _pp_mut(
+            "profile-skip-broker-endpoint-match",
+            "        if not broker.endpoint.startswith(prefix) or len(broker.endpoint) <= len(prefix):",
+            "        if False:",
+            "test_broker_transport_authentication_allowlist_and_pin",
+        ),
+        _pp_mut(
+            "profile-skip-broker-auth",
+            "        if broker.authentication not in AUTH_BY_TRANSPORT[broker.transport]:",
+            "        if False:",
+            "test_broker_transport_authentication_allowlist_and_pin",
+        ),
+        _pp_mut(
+            "profile-skip-empty-caller-allowlist",
+            "    if not broker.caller_allowlist:",
+            "    if False:",
+            "test_broker_transport_authentication_allowlist_and_pin",
+        ),
+        _pp_mut(
+            "profile-skip-duplicate-caller",
+            "        if caller in seen:",
+            "        if False:",
+            "test_broker_transport_authentication_allowlist_and_pin",
+        ),
+        _pp_mut(
+            "profile-skip-broker-pin",
+            "    if not _HEX64_RE.match(broker.pinned_key_fingerprint):",
+            "    if False:",
+            "test_broker_transport_authentication_allowlist_and_pin",
+        ),
+        _pp_mut(
+            "profile-skip-broker-envelope-limit",
+            "    if broker.envelopes_held >= threshold.k:",
+            "    if False:",
+            "test_broker_transport_authentication_allowlist_and_pin",
+        ),
+        _pp_mut(
+            "profile-skip-broker-unlock-limit",
+            "    if broker.unlock_factors_held >= threshold.k:",
+            "    if False:",
+            "test_broker_transport_authentication_allowlist_and_pin",
+        ),
+        _pp_mut(
+            "profile-skip-share-count",
+            "    if len(topology.shares) != threshold.n:",
+            "    if False:",
+            "test_threshold_share_count_and_min_domains_refusals",
+        ),
+        _pp_mut(
+            "profile-skip-self-alias",
+            "        if alias == target:",
+            "        if False:",
+            "test_alias_collisions_and_chains_are_refused",
+        ),
+        _pp_mut(
+            "profile-skip-chained-alias",
+            "        if target in aliases:",
+            "        if False:",
+            "test_alias_collisions_and_chains_are_refused",
+        ),
+        _pp_mut(
+            "profile-skip-unknown-provider",
+            "        if share.provider not in provider_ids:",
+            "        if False:",
+            "test_unknown_provider_is_refused",
+        ),
+        _pp_mut(
+            "profile-skip-duplicate-salt",
+            "        if share.envelope.salt in salts:",
+            "        if False:",
+            "test_envelope_bounds_and_unique_salts_nonces",
+        ),
+        _pp_mut(
+            "profile-skip-duplicate-nonce",
+            "        if share.envelope.nonce in nonces:",
+            "        if False:",
+            "test_envelope_bounds_and_unique_salts_nonces",
+        ),
+        _pp_mut(
+            "profile-skip-domain-spans-hosts",
+            "        if len(hosts) > 1:",
+            "        if False:",
+            "test_colocation_refusals",
+        ),
+        _pp_mut(
+            "profile-skip-host-shared-domains",
+            "        if len(domains) > 1:",
+            "        if False:",
+            "test_colocation_refusals",
+        ),
+        _pp_mut(
+            "profile-skip-insufficient-domains",
+            "    if len(effective_domains) < need_domains:",
+            "    if False:",
+            "test_alias_folding_can_lower_effective_domains_and_refuse",
+        ),
+        _pp_mut(
+            "profile-skip-insufficient-hosts",
+            "    if len(effective_hosts) < need_domains:",
+            "    if False:",
+            "test_alias_folding_can_lower_effective_domains_and_refuse",
+        ),
+        _pp_mut(
+            "profile-skip-host-envelope-limit",
+            "        if count >= threshold.k:",
+            "        if False:",
+            "test_colocation_refusals",
+        ),
+        _pp_mut(
+            "profile-skip-host-unlock-limit",
+            "        if len(unlock_ids) >= threshold.k:",
+            "        if False:",
+            "test_colocation_refusals",
+        ),
+        _pp_mut(
+            "profile-skip-broker-on-custodian-host",
+            "    if broker.host in effective_hosts:",
+            "    if False:",
+            "test_broker_transport_authentication_allowlist_and_pin",
+        ),
+        _pp_mut(
+            "profile-skip-anchor-on-custodian-host",
+            "    if profile.anchor.host in effective_hosts:",
+            "    if False:",
+            "test_audit_and_anchor_preflight_and_independence",
+        ),
+        _pp_mut(
+            "profile-skip-anchor-on-broker-host",
+            "    if profile.anchor.host == broker.host:",
+            "    if False:",
+            "test_audit_and_anchor_preflight_and_independence",
+        ),
+        _pp_mut(
+            "profile-skip-file-private-mode",
+            "        if item.mode not in PRIVATE_FILE_MODES:",
+            "        if False:",
+            "test_private_file_mode_and_project_tree_refusals",
+        ),
+        _pp_mut(
+            "profile-skip-file-project-tree",
+            "        if _is_under(item.path, deployment.project_root):",
+            "        if False:",
+            "test_private_file_mode_and_project_tree_refusals",
+        ),
+        _pp_mut(
+            "profile-skip-audit-sink",
+            "    if not audit.sink:",
+            "    if False:",
+            "test_audit_and_anchor_preflight_and_independence",
+        ),
+        _pp_mut(
+            "profile-skip-audit-reachable",
+            "    if not audit.reachable:",
+            "    if False:",
+            "test_audit_and_anchor_preflight_and_independence",
+        ),
+        _pp_mut(
+            "profile-skip-audit-append-only",
+            "    if not audit.append_only:",
+            "    if False:",
+            "test_audit_and_anchor_preflight_and_independence",
+        ),
+        _pp_mut(
+            "profile-skip-audit-signed",
+            "    if not audit.signed:",
+            "    if False:",
+            "test_audit_and_anchor_preflight_and_independence",
+        ),
+        _pp_mut(
+            "profile-skip-anchor-endpoint",
+            "    if not anchor.endpoint:",
+            "    if False:",
+            "test_audit_and_anchor_preflight_and_independence",
+        ),
+        _pp_mut(
+            "profile-skip-anchor-reachable",
+            "    if not anchor.reachable:",
+            "    if False:",
+            "test_audit_and_anchor_preflight_and_independence",
+        ),
+        _pp_mut(
+            "profile-skip-anchor-independent",
+            "    if not anchor.independent_host:",
+            "    if False:",
+            "test_audit_and_anchor_preflight_and_independence",
+        ),
+        _pp_mut(
+            "profile-skip-anchor-key",
+            "    if not anchor.key_id:",
+            "    if False:",
+            "test_audit_and_anchor_preflight_and_independence",
+        ),
+        _pp_mut(
+            "profile-skip-min-domains-floor",
+            "    if threshold.min_domains < threshold.k:",
+            "    if False:",
+            "test_threshold_share_count_and_min_domains_refusals",
+        ),
+        _pp_mut(
+            "profile-skip-diagnostic-refusal",
+            "    if parsed_deployment.mode == DIAGNOSTIC_MODE:",
+            "    if False:",
+            "test_deployment_mode_and_platform_and_diagnostic_never_passes",
+        ),
+        _pp_mut(
+            "profile-skip-broker-endpoint-validity-unix",
+            '        elif broker.transport == "unix" and not rest.startswith("/"):',
+            "        elif False:",
+            "test_endpoint_schemes_and_local_broker_variants_are_restricted",
+        ),
+        _pp_mut(
+            "profile-skip-broker-endpoint-validity-tls",
+            '        elif broker.transport == "tls" and not rest.strip("/"):',
+            "        elif False:",
+            "test_endpoint_schemes_and_local_broker_variants_are_restricted",
+        ),
+        _pp_mut(
+            "profile-skip-audit-sink-scheme",
+            '    elif not audit.sink.startswith(("https://", "tls://", "unix://")):',
+            "    elif False:",
+            "test_endpoint_schemes_and_local_broker_variants_are_restricted",
+        ),
+        _pp_mut(
+            "profile-skip-anchor-endpoint-scheme",
+            '    elif not anchor.endpoint.startswith(("tls://", "https://")):',
+            "    elif False:",
+            "test_endpoint_schemes_and_local_broker_variants_are_restricted",
+        ),
+        _pp_mut(
+            "profile-skip-platform-check",
+            '    if parsed_deployment.platform != "linux":',
+            "    if False:",
+            "test_deployment_mode_and_platform_and_diagnostic_never_passes",
+        ),
+    ]
+)
+
+
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
 def _run_pytest(args: list[str]) -> tuple[int, str]:
+    for cache in (ROOT / "src" / "__pycache__", ROOT / "tests" / "__pycache__"):
+        shutil.rmtree(cache, ignore_errors=True)
+    env = dict(os.environ)
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
     proc = subprocess.run(
         [sys.executable, "-m", "pytest", *args, "-q", "--tb=short", "-p", "no:cacheprovider"],
         cwd=ROOT,
+        env=env,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=180,
     )
     return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
@@ -182,6 +513,8 @@ def main() -> int:
             rc, out = _run_pytest([mutation["test"]])
         finally:
             path.write_bytes(original)
+            for cache in (ROOT / "src" / "__pycache__", ROOT / "tests" / "__pycache__"):
+                shutil.rmtree(cache, ignore_errors=True)
         after = _sha256(path.read_bytes())
         failed = re.search(r"(\d+) failed", out)
         skipped = re.search(r"(\d+) skipped", out)

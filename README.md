@@ -28,6 +28,16 @@ tree at `C:/algo/bubble-v091/src` here).
    that binds the record digest. Missing domains are quarantined and raise a
    rotation alarm only; `shares_destroyed` is always false and destruction is
    independent. Burst receipts sign the end of an authority.
+4. **Production profile and CLI** (`production_profile.py`) — a strict,
+   fail-closed validator for the deployment profile around the overlays. It
+   refuses co-located or alias-collapsed domains, hosts or a broker holding
+   `k` envelopes/unlock factors, duplicate salts/nonces, sandbox or in-process
+   or local-broker providers, hardware without an independent verifier,
+   unauthenticated or unpinned brokers, unreachable/unsigned/non-append-only
+   audit, unreachable/non-independent anchors, private key files with group or
+   world bits, private key files inside the project tree, and diagnostic-only
+   profiles. `bubble-production-check` returns JSON and exit 0 only when every
+   check passes.
 
 ## Honest limits
 
@@ -42,6 +52,11 @@ tree at `C:/algo/bubble-v091/src` here).
 - The anchor parameter is a local callable interface, not evidence of an
   external witness. A production deployment must supply a separately operated
   anchor and authenticate its receipt format.
+- The production profile validates declarations. Reachability booleans,
+  topology, provider kind and file modes are not live probes; deployment
+  preflight must observe them. The out-of-process broker service, ceremony
+  worker, rotation re-seal and external witness are follow-on Phases 2 and 3,
+  not implemented here.
 - No physical-entropy, AI-proof, quantum-proof or hardware-equivalence claim is
   made. The hybrid signatures use library CSPRNG keys and fail closed when
   ML-DSA-65 is unavailable.
@@ -55,8 +70,17 @@ tree at `C:/algo/bubble-v091/src` here).
 # Python 3.12 with cryptography 51.x; BUBBLE_SRC defaults to C:/algo/bubble-v091/src
 python -m pytest -q
 python scripts/mutation_check.py
-python -m build
+python -m build --no-isolation
+# after installing the wheel, or with PYTHONPATH=src:
+bubble-production-check --profile examples/production-profile.json \
+  --topology examples/production-topology.json --json
 ```
 
-Expected: 23 tests pass; mutation check catches all listed guards and restores
-every source file with a matching SHA-256; wheel builds locally.
+Expected: 41 tests pass; mutation check catches all listed guards and restores
+every source file with a matching SHA-256; wheel builds locally and exposes the
+`bubble-production-check` console script.
+
+Docs: [production hardening overview](docs/PRODUCTION-HARDENING.md),
+[threat model](docs/PRODUCTION-THREAT-MODEL.md),
+[non-claims](docs/PRODUCTION-NON-CLAIMS.md),
+[runbook skeleton](docs/OPERATIONS-RUNBOOK.md).

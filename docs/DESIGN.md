@@ -31,6 +31,38 @@ changing key derivation, the seal format or I9.
   duplicates of a custodian public key across domains are refused at registry
   construction.
 
+## Production profile gate (Phase 1)
+
+`production_profile.py` adds the fail-closed deployment gate:
+
+- Strict schema with unknown-field refusal, bounded lists, tokens, paths,
+  endpoints and integers; the CLI also refuses duplicate JSON keys and
+  non-finite JSON constants.
+- Threshold topology: `k <= n`, `min_domains >= k`, exact share count, alias
+  folding (self and chained aliases refused), one host per domain, no host
+  shared between domains, `k` distinct effective domains and hosts, and no
+  host holding `k` envelopes or `k` unlock factors.
+- Envelope checks: version, Argon2id KDF floor/ceiling, distinct 32-byte salts
+  and 12-byte nonces in lowercase hex.
+- Provider policy: refuses sandbox-only, in-process, local-broker variants and
+  hardware without an independent verifier; optional controls are recorded but
+  never required.
+- Broker policy: configured endpoint with scheme/structure match, unix peer
+  credentials or TLS mTLS/signed request, non-empty unique caller allowlist,
+  pinned 64-hex key fingerprint, broker host distinct from custodian hosts,
+  and fewer than `k` envelopes/unlock factors held.
+- Audit and anchor policy: signed, append-only, reachable audit sink with
+  secure scheme; reachable independent anchor on a host distinct from broker
+  and custodian hosts; secure anchor endpoint; anchor key id present.
+- Private files: normalized absolute paths, owner-only 0400/0600 modes and no
+  private file inside the declared project root; duplicate paths refused.
+- Deployment: Linux production mode only; diagnostic mode never returns ready.
+  Refusals are deduplicated and sorted so reports are deterministic.
+
+The profile checks declarations. It does not itself perform network probes or
+inspect live filesystem modes, and it does not authenticate the declared
+topology. Those are Phase 2/3/4 controls.
+
 ## What is explicitly rejected or deferred
 
 - Changing HKDF salt/info or era derivation on an attack event; destroying shares

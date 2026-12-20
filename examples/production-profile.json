@@ -1,0 +1,67 @@
+{
+  "schema": "bubble-production-profile-v1",
+  "version": 1,
+  "threshold": {"k": 3, "n": 3, "min_domains": 3},
+  "providers": [
+    {
+      "id": "p1",
+      "kind": "remote_worker",
+      "sandbox_only": false,
+      "in_process": false,
+      "hardware": false,
+      "hardware_verifier": null
+    },
+    {
+      "id": "p2",
+      "kind": "remote_worker",
+      "sandbox_only": false,
+      "in_process": false,
+      "hardware": false,
+      "hardware_verifier": null
+    },
+    {
+      "id": "p3",
+      "kind": "remote_worker",
+      "sandbox_only": false,
+      "in_process": false,
+      "hardware": false,
+      "hardware_verifier": null
+    }
+  ],
+  "broker": {
+    "endpoint": "unix:///run/bubble/broker.sock",
+    "transport": "unix",
+    "authentication": "peer_credentials",
+    "caller_allowlist": ["app-a", "app-b"],
+    "pinned_key_fingerprint": "abababababababababababababababababababababababababababababababab",
+    "host": "h-broker",
+    "envelopes_held": 0,
+    "unlock_factors_held": 0
+  },
+  "audit": {
+    "sink": "https://audit.example/sink",
+    "reachable": true,
+    "append_only": true,
+    "signed": true
+  },
+  "anchor": {
+    "endpoint": "tls://anchor.example:8443",
+    "host": "h-anchor",
+    "reachable": true,
+    "independent_host": true,
+    "key_id": "anchor-1"
+  },
+  "files": [
+    {
+      "path": "/etc/bubble/key",
+      "mode": "0600",
+      "private_material": true
+    }
+  ],
+  "deployment": {
+    "mode": "production",
+    "platform": "linux",
+    "project_root": "/srv/bubble/app"
+  },
+  "optional_controls": []
+}

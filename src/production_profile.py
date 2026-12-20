@@ -27,6 +27,7 @@ import json
 import re
 import sys
 from typing import Any
+from urllib.parse import urlsplit
 
 PROFILE_SCHEMA = "bubble-production-profile-v1"
 TOPOLOGY_SCHEMA = "bubble-production-topology-v1"
@@ -457,6 +458,8 @@ def _anchor(value: Any) -> AnchorConfig:
     key_id = raw["key_id"]
     if not isinstance(key_id, str) or len(key_id) > MAX_TOKEN_LEN:
         raise ProductionPolicyError("anchor.key_id must be a bounded string")
+    if key_id and not _TOKEN_RE.match(key_id):
+        raise ProductionPolicyError("anchor.key_id must be a safe token")
     return AnchorConfig(
         endpoint=endpoint,
         host=_token(raw["host"], "anchor.host"),
@@ -490,7 +493,7 @@ def _files(value: Any) -> tuple[PrivateFile, ...]:
 def _deployment(value: Any) -> DeploymentConfig:
     raw = _mapping(value, _DEPLOYMENT_KEYS, "deployment")
     mode = raw["mode"]
-    if mode not in DEPLOYMENT_MODES:
+    if not isinstance(mode, str) or mode not in DEPLOYMENT_MODES:
         raise ProductionPolicyError("deployment.mode is not supported")
     platform = _token(raw["platform"], "deployment.platform")
     project_root = _path(raw["project_root"], "deployment.project_root")
@@ -624,6 +627,8 @@ def _validate_topology(
     host_domains: dict[str, set[str]] = {}
     host_envelopes: dict[str, int] = {}
     host_unlocks: dict[str, set[str]] = {}
+    provider_envelopes: dict[str, int] = {}
+    provider_unlocks: dict[str, set[str]] = {}
     salts: set[str] = set()
     nonces: set[str] = set()
     for share in topology.shares:
@@ -634,6 +639,8 @@ def _validate_topology(
         host_domains.setdefault(share.host, set()).add(canonical)
         host_envelopes[share.host] = host_envelopes.get(share.host, 0) + 1
         host_unlocks.setdefault(share.host, set()).add(share.unlock_factor_id)
+        provider_envelopes[share.provider] = provider_envelopes.get(share.provider, 0) + 1
+        provider_unlocks.setdefault(share.provider, set()).add(share.unlock_factor_id)
         if share.envelope.salt in salts:
             refusals.add(f"duplicate_salt:{share.share_id}")
         salts.add(share.envelope.salt)
@@ -660,6 +667,12 @@ def _validate_topology(
     for host, unlock_ids in host_unlocks.items():
         if len(unlock_ids) >= threshold.k:
             refusals.add(f"host_holds_k_unlock_factors:{host}")
+    for provider, count in provider_envelopes.items():
+        if count >= threshold.k:
+            refusals.add(f"provider_holds_k_envelopes:{provider}")
+    for provider, unlock_ids in provider_unlocks.items():
+        if len(unlock_ids) >= threshold.k:
+            refusals.add(f"provider_holds_k_unlock_factors:{provider}")
     if broker.host in effective_hosts:
         refusals.add(f"broker_on_custodian_host:{broker.host}")
     if profile.anchor.host in effective_hosts:
@@ -676,6 +689,18 @@ def _validate_topology(
             refusals.add(f"private_file_in_project_tree:{item.path}")
 
 
+def _secure_endpoint_valid(endpoint: str, schemes: tuple[str, ...]) -> bool:
+    try:
+        parsed = urlsplit(endpoint)
+    except ValueError:
+        return False
+    if parsed.scheme not in schemes:
+        return False
+    if parsed.scheme == "unix":
+        return not parsed.netloc and parsed.path.startswith("/") and len(parsed.path) > 1
+    return bool(parsed.netloc)
+
+
 def _validate_audit_anchor(
     profile: ProductionProfile, refusals: set[str]
 ) -> None:
@@ -684,6 +709,8 @@ def _validate_audit_anchor(
         refusals.add("audit_sink_missing")
     elif not audit.sink.startswith(("https://", "tls://", "unix://")):
         refusals.add("audit_sink_insecure")
+    elif not _secure_endpoint_valid(audit.sink, ("https", "tls", "unix")):
+        refusals.add("audit_sink_invalid")
     if not audit.reachable:
         refusals.add("audit_unreachable")
     if not audit.append_only:
@@ -695,6 +722,8 @@ def _validate_audit_anchor(
         refusals.add("anchor_endpoint_missing")
     elif not anchor.endpoint.startswith(("tls://", "https://")):
         refusals.add("anchor_endpoint_insecure")
+    elif not _secure_endpoint_valid(anchor.endpoint, ("tls", "https")):
+        refusals.add("anchor_endpoint_invalid")
     if not anchor.reachable:
         refusals.add("anchor_unreachable")
     if not anchor.independent_host:

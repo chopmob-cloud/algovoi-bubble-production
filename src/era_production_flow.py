@@ -237,6 +237,8 @@ def run_era_flow(
         raise EraFlowError("complete flow requires threshold and share count >= 2")
     if not isinstance(era, int) or isinstance(era, bool) or era < 1:
         raise EraFlowError("era must be an integer >= 1")
+    if era > BL.MAX_EPOCH:
+        raise EraFlowError("era exceeds supported maximum")
 
     checks: list[tuple[str, bool]] = []
     germline = GS.create_germline()
@@ -382,6 +384,8 @@ def run_era_flow(
         request_id="flow-action",
         nonce="flow-action-nonce",
     )
+    if not (quorum_ok and phases_bind):
+        raise EraFlowError("action quorum refused")
     _check(
         checks,
         "quorum_requires_both_phases",
@@ -430,6 +434,8 @@ def run_era_flow(
         request_id="flow-rotation",
         nonce="flow-rotation-nonce",
     )
+    if not (rotation_quorum_ok and rotation_phases_bind):
+        raise EraFlowError("rotation quorum refused")
     _check(
         checks,
         "rotation_requires_quorum",

@@ -114,6 +114,12 @@ def test_burst_receipt_is_signed_and_rejects_tamper_wrong_era_and_wrong_custodia
     assert SF.verify_burst_receipt(forged_empty, c1, expected_era=3) is False
 
 
+def test_malformed_registry_mapping_values_raise_surfacing_error():
+    for bad in (None, "x", 42, {}, []):
+        with pytest.raises(SF.SurfacingError):
+            SF.SurfacingMonitor({"c1": bad})
+
+
 def test_registry_rejects_duplicate_public_key_across_domains():
     c1, _ = _custodian("c1", "d1", "aa" * 32)
     twin = SF.Custodian(

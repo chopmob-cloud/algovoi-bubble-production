@@ -252,8 +252,11 @@ class SurfacingMonitor:
         custodians: dict[str, Custodian] = {}
         if isinstance(registry, Mapping):
             items = list(registry.items())
-            if any(key != value.custodian_id for key, value in items):
-                raise SurfacingError("registry keys must match custodian_id")
+            for key, value in items:
+                if not isinstance(value, Custodian):
+                    raise SurfacingError("registry entries must be Custodian objects")
+                if key != value.custodian_id:
+                    raise SurfacingError("registry keys must match custodian_id")
             source = [value for _, value in items]
         else:
             try:

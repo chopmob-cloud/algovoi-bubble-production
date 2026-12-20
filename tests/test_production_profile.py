@@ -433,6 +433,55 @@ def test_private_file_mode_and_project_tree_refusals():
         PP.validate_production_profile(profile, _valid_topology())
 
 
+def test_provider_concentration_and_malformed_mode_are_refused():
+    topology = _valid_topology()
+    for share in topology["shares"]:
+        share["provider"] = "p1"
+    report = _report(topology=topology)
+    assert report.ok is False
+    assert "provider_holds_k_envelopes:p1" in report.refusals
+    assert "provider_holds_k_unlock_factors:p1" in report.refusals
+
+    profile = _valid_profile()
+    profile["threshold"]["k"] = 2
+    profile["threshold"]["min_domains"] = 2
+    topology = _valid_topology()
+    topology["shares"][0]["provider"] = "p1"
+    topology["shares"][1]["provider"] = "p1"
+    report = _report(profile=profile, topology=topology)
+    assert "provider_holds_k_envelopes:p1" in report.refusals
+
+    for bad_mode in ([], {}, ["production"]):
+        profile = _valid_profile()
+        profile["deployment"]["mode"] = bad_mode
+        with pytest.raises(PP.ProductionPolicyError):
+            PP.validate_production_profile(profile, _valid_topology())
+
+
+def test_anchor_key_and_endpoint_shapes_are_validated():
+    for bad_key in ("   ", "\n", "a\x00b", "x" * 65):
+        profile = _valid_profile()
+        profile["anchor"]["key_id"] = bad_key
+        with pytest.raises(PP.ProductionPolicyError):
+            PP.validate_production_profile(profile, _valid_topology())
+
+    for bad_endpoint in ("tls://", "https://", "tls:///", "https:///path"):
+        profile = _valid_profile()
+        profile["anchor"]["endpoint"] = bad_endpoint
+        report = _report(profile=profile)
+        assert "anchor_endpoint_invalid" in report.refusals
+
+    for bad_sink in ("https://", "tls://", "https:///path", "unix://relative", "unix:///"):
+        profile = _valid_profile()
+        profile["audit"]["sink"] = bad_sink
+        report = _report(profile=profile)
+        assert "audit_sink_invalid" in report.refusals
+
+    profile = _valid_profile()
+    profile["audit"]["sink"] = "unix:///run/audit.sock"
+    assert _report(profile=profile).ok is True
+
+
 def test_deployment_mode_and_platform_and_diagnostic_never_passes():
     profile = _valid_profile()
     profile["deployment"]["mode"] = "read_only_diagnostic"

@@ -325,14 +325,14 @@ MUTATIONS.extend(
         ),
         _pp_mut(
             "profile-skip-host-envelope-limit",
-            "        if count >= threshold.k:",
-            "        if False:",
+            "    for host, count in host_envelopes.items():\n        if count >= threshold.k:",
+            "    for host, count in host_envelopes.items():\n        if False:",
             "test_colocation_refusals",
         ),
         _pp_mut(
             "profile-skip-host-unlock-limit",
-            "        if len(unlock_ids) >= threshold.k:",
-            "        if False:",
+            "    for host, unlock_ids in host_unlocks.items():\n        if len(unlock_ids) >= threshold.k:",
+            "    for host, unlock_ids in host_unlocks.items():\n        if False:",
             "test_colocation_refusals",
         ),
         _pp_mut(
@@ -482,6 +482,79 @@ MUTATIONS.extend(
             "    if parsed.threshold.k < 2 or parsed.threshold.n < 2:",
             "    if False:",
             "test_era_flow_refuses_single_share_phase_model",
+        ),
+        _flow_mut(
+            "flow-skip-era-max",
+            '    if era > BL.MAX_EPOCH:\n        raise EraFlowError("era exceeds supported maximum")',
+            '    if False:\n        raise EraFlowError("era exceeds supported maximum")',
+            "test_era_flow_refuses_era_above_bubble_limit",
+        ),
+        _flow_mut(
+            "flow-skip-action-quorum",
+            '    if not (quorum_ok and phases_bind):\n        raise EraFlowError("action quorum refused")',
+            '    if False:\n        raise EraFlowError("action quorum refused")',
+            "test_era_flow_fails_closed_when_quorum_refused",
+        ),
+        _flow_mut(
+            "flow-skip-rotation-quorum",
+            '    if not (rotation_quorum_ok and rotation_phases_bind):\n        raise EraFlowError("rotation quorum refused")',
+            '    if False:\n        raise EraFlowError("rotation quorum refused")',
+            "test_era_flow_fails_closed_when_quorum_refused",
+        ),
+    ]
+)
+
+MUTATIONS.extend(
+    [
+        {
+            "id": "quorum-skip-mapping-type",
+            "file": "src/amphibious_quorum.py",
+            "old": "        for key, value in items:\n            if not isinstance(value, Approver):",
+            "new": "        for key, value in items:\n            if False:",
+            "test": "tests/test_amphibious_quorum.py::test_malformed_registry_mapping_values_return_malformed_registry",
+        },
+        {
+            "id": "surfacing-skip-mapping-type",
+            "file": "src/surfacing.py",
+            "old": "            for key, value in items:\n                if not isinstance(value, Custodian):",
+            "new": "            for key, value in items:\n                if False:",
+            "test": "tests/test_surfacing.py::test_malformed_registry_mapping_values_raise_surfacing_error",
+        },
+        _pp_mut(
+            "profile-skip-mode-type",
+            "    if not isinstance(mode, str) or mode not in DEPLOYMENT_MODES:",
+            "    if mode not in DEPLOYMENT_MODES:",
+            "test_provider_concentration_and_malformed_mode_are_refused",
+        ),
+        _pp_mut(
+            "profile-skip-provider-envelope-limit",
+            "    for provider, count in provider_envelopes.items():\n        if count >= threshold.k:",
+            "    for provider, count in provider_envelopes.items():\n        if False:",
+            "test_provider_concentration_and_malformed_mode_are_refused",
+        ),
+        _pp_mut(
+            "profile-skip-provider-unlock-limit",
+            "    for provider, unlock_ids in provider_unlocks.items():\n        if len(unlock_ids) >= threshold.k:",
+            "    for provider, unlock_ids in provider_unlocks.items():\n        if False:",
+            "test_provider_concentration_and_malformed_mode_are_refused",
+        ),
+        _pp_mut(
+            "profile-skip-anchor-key-token",
+            "    if key_id and not _TOKEN_RE.match(key_id):",
+            "    if False:",
+            "test_anchor_key_and_endpoint_shapes_are_validated",
+        ),
+        _pp_mut(
+            "profile-skip-audit-endpoint-shape",
+            '    elif not _secure_endpoint_valid(audit.sink, ("https", "tls", "unix")):',
+            "    elif False:",
+            "test_anchor_key_and_endpoint_shapes_are_validated",
+        ),
+        _pp_mut(
+            "profile-skip-anchor-endpoint-shape",
+            '    elif not _secure_endpoint_valid(anchor.endpoint, ("tls", "https")):',
+            "    elif False:",
+            "test_anchor_key_and_endpoint_shapes_are_validated",
         ),
     ]
 )

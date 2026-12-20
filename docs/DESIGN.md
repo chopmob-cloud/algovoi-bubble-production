@@ -41,7 +41,7 @@ changing key derivation, the seal format or I9.
 - Threshold topology: `k <= n`, `min_domains >= k`, exact share count, alias
   folding (self and chained aliases refused), one host per domain, no host
   shared between domains, `k` distinct effective domains and hosts, and no
-  host holding `k` envelopes or `k` unlock factors.
+  host or provider holding `k` envelopes or `k` unlock factors.
 - Envelope checks: version, Argon2id KDF floor/ceiling, distinct 32-byte salts
   and 12-byte nonces in lowercase hex.
 - Provider policy: refuses sandbox-only, in-process, local-broker variants and
@@ -52,8 +52,9 @@ changing key derivation, the seal format or I9.
   pinned 64-hex key fingerprint, broker host distinct from custodian hosts,
   and fewer than `k` envelopes/unlock factors held.
 - Audit and anchor policy: signed, append-only, reachable audit sink with
-  secure scheme; reachable independent anchor on a host distinct from broker
-  and custodian hosts; secure anchor endpoint; anchor key id present.
+  secure scheme and non-empty host or absolute unix path; reachable independent
+  anchor on a host distinct from broker and custodian hosts; secure anchor
+  endpoint with a non-empty host; anchor key id is a non-empty safe token.
 - Private files: normalized absolute paths, owner-only 0400/0600 modes and no
   private file inside the declared project root; duplicate paths refused.
 - Deployment: Linux production mode only; diagnostic mode never returns ready.
@@ -77,7 +78,8 @@ primitives:
 - Seal and open through `era_custody.seal_with_shares` /
   `open_with_shares`, wrong era/habitat and cross-root refusals.
 - Amphibious quorum (water and air, distinct domains) for the action and the
-  rotation; anchored surfacing for every custodian; missing surfacing only
+  rotation, fail-closed before sealing and before rotation if either quorum is
+  refused; anchored surfacing for every custodian; missing surfacing only
   quarantines and raises a rotation alarm.
 - Germline-approved rotation to a new root and era, new split and re-seal,
   old/new cross-open refusals, and the disclosed old-ciphertext limit.

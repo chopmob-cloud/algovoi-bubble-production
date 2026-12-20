@@ -31,11 +31,13 @@ tree at `C:/algo/bubble-v091/src` here).
 4. **Production profile and CLI** (`production_profile.py`) — a strict,
    fail-closed validator for the deployment profile around the overlays. It
    refuses co-located or alias-collapsed domains, hosts or a broker holding
-   `k` envelopes/unlock factors, duplicate salts/nonces, sandbox or in-process
-   or local-broker providers, hardware without an independent verifier,
+   `k` envelopes/unlock factors, a provider holding `k` envelopes or `k`
+   unlock factors, duplicate salts/nonces, sandbox or in-process or
+   local-broker providers, hardware without an independent verifier,
    unauthenticated or unpinned brokers, unreachable/unsigned/non-append-only
-   audit, unreachable/non-independent anchors, private key files with group or
-   world bits, private key files inside the project tree, and diagnostic-only
+   audit, malformed or hostless audit/anchor endpoints, blank or unsafe anchor
+   key IDs, unreachable/non-independent anchors, private key files with group
+   or world bits, private key files inside the project tree, and diagnostic-only
    profiles. `bubble-production-check` returns JSON and exit 0 only when every
    check passes.
 5. **Complete ERA production flow** (`era_production_flow.py`) — wires the
@@ -84,7 +86,7 @@ bubble-production-check --profile examples/production-profile.json \
   --topology examples/production-topology.json --json
 ```
 
-Expected: 45 tests pass; mutation check catches all listed guards and restores
+Expected: 51 tests pass; mutation check catches all listed guards and restores
 every source file with a matching SHA-256; wheel builds locally and exposes the
 `bubble-production-check` console script.
 

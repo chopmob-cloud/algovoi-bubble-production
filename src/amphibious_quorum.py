@@ -179,8 +179,11 @@ class QuorumDecision:
 def _registry_map(registry: Any) -> dict[str, Approver]:
     if isinstance(registry, Mapping):
         items = list(registry.items())
-        if any(key != value.approver_id for key, value in items):
-            raise AmphibiousError("registry keys must match approver_id")
+        for key, value in items:
+            if not isinstance(value, Approver):
+                raise AmphibiousError("registry entries must be Approver objects")
+            if key != value.approver_id:
+                raise AmphibiousError("registry keys must match approver_id")
         result = dict(items)
     else:
         try:

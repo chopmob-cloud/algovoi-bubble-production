@@ -7,8 +7,9 @@ the ERA KDF, seal format, I9 destruction path, tag or release assets.
 ## Six properties targeted without an HSM
 
 1. Threshold separation by default: at least `k` shares and unlock factors
-   across `k` distinct custody domains and hosts; no host holds `k` envelopes
-   or `k` unlock factors; co-location and alias folding are refused.
+   across `k` distinct custody domains, hosts and providers; no host or
+   provider holds `k` envelopes or `k` unlock factors; co-location and alias
+   folding are refused.
 2. No root in the serving process. The current overlays keep the root inside
    the caller's `SomaState`; an out-of-process ceremony worker that returns
    only a scoped result is Phase 3 work and is not implemented here.

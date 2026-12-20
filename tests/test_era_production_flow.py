@@ -86,3 +86,33 @@ def test_era_flow_refuses_unready_profile_and_asserts_report():
     EF.assert_era_flow(report)
     with pytest.raises(EF.EraFlowError):
         EF.assert_era_flow(replace(report, ok=False))
+
+
+def test_era_flow_fails_closed_when_quorum_refused(monkeypatch):
+    real_quorum = EF._quorum
+
+    def deny_action(**kwargs):
+        if kwargs.get("request_id") == "flow-action":
+            return {}, {}, False, False
+        return real_quorum(**kwargs)
+
+    monkeypatch.setattr(EF, "_quorum", deny_action)
+    with pytest.raises(EF.EraFlowError, match="action quorum refused"):
+        EF.run_era_flow(_example_profile())
+    monkeypatch.setattr(EF, "_quorum", real_quorum)
+
+    def deny_rotation(**kwargs):
+        if kwargs.get("request_id") == "flow-rotation":
+            return {}, {}, False, False
+        return real_quorum(**kwargs)
+
+    monkeypatch.setattr(EF, "_quorum", deny_rotation)
+    with pytest.raises(EF.EraFlowError, match="rotation quorum refused"):
+        EF.run_era_flow(_example_profile())
+
+
+def test_era_flow_refuses_era_above_bubble_limit():
+    import bubble_life as BL
+
+    with pytest.raises(EF.EraFlowError, match="era exceeds supported maximum"):
+        EF.run_era_flow(_example_profile(), era=BL.MAX_EPOCH + 1)

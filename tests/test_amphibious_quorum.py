@@ -177,6 +177,21 @@ def test_foam_margin_rejects_overflow_and_unrepresentable_numbers():
         AQ.assess_foam_margin({"d1": 1, "d2": 1}, threshold=10**400)
 
 
+def test_malformed_registry_mapping_values_return_malformed_registry():
+    request = AQ.create_request(
+        request_id="req-bad-registry",
+        action_digest="ab" * 32,
+        era=2,
+        nonce="n-bad-registry",
+    )
+    for bad in (None, "x", 42, {}, []):
+        decision = AQ.evaluate_quorum(
+            request, [], {"w1": bad}, threshold=1
+        )
+        assert decision.ok is False
+        assert decision.reasons == ("malformed_registry",)
+
+
 def test_registry_rejects_duplicate_public_key_across_domains():
     water, key = AQ.register_approver("w1", "d1", "water")
     twin = AQ.Approver(

@@ -1,0 +1,183 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Mutation check for the production overlays.
+
+Mutates one source expression at a time, runs the named test, requires an
+actual test failure (not a collection/usage error), and restores the original
+bytes in a finally block with a SHA-256 equality check. Writes a log under
+evidence/. This is a local verification aid, not an independent review.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import hashlib
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+
+MUTATIONS = [
+    {
+        "id": "germline-skip-signature",
+        "file": "src/germline_soma.py",
+        "old": "    if not verify_signed_statement(\n        approval,",
+        "new": "    if False and not verify_signed_statement(\n        approval,",
+        "test": "tests/test_germline_soma.py::test_substituted_new_root_and_wrong_germline_key_are_refused",
+    },
+    {
+        "id": "germline-skip-old-commitment",
+        "file": "src/germline_soma.py",
+        "old": "        if payload.get(\"old_commitment\") != soma.commitment:",
+        "new": "        if False:",
+        "test": "tests/test_germline_soma.py::test_replayed_or_cross_soma_approval_is_refused",
+    },
+    {
+        "id": "germline-skip-veto-action-binding",
+        "file": "src/germline_soma.py",
+        "old": "                or action_digest != expected_action_digest",
+        "new": "                or False",
+        "test": "tests/test_germline_soma.py::test_germline_veto_is_bound_to_action_era_and_cannot_authorize_rotation",
+    },
+    {
+        "id": "common-skip-suite-check",
+        "file": "src/production_common.py",
+        "old": "        if statement[\"suite_id\"] != expected_suite:",
+        "new": "        if False:",
+        "test": "tests/test_germline_soma.py::test_substituted_new_root_and_wrong_germline_key_are_refused",
+    },
+    {
+        "id": "common-skip-statement-era-check",
+        "file": "src/production_common.py",
+        "old": "            or statement[\"era\"] != expected_era",
+        "new": "            or False",
+        "test": "tests/test_germline_soma.py::test_substituted_new_root_and_wrong_germline_key_are_refused",
+    },
+    {
+        "id": "quorum-skip-phase-check",
+        "file": "src/amphibious_quorum.py",
+        "old": "        if phase not in phases:",
+        "new": "        if False:",
+        "test": "tests/test_amphibious_quorum.py::test_two_phases_and_distinct_domains_required",
+    },
+    {
+        "id": "quorum-skip-domain-threshold",
+        "file": "src/amphibious_quorum.py",
+        "old": "    if len(domains) < need_domains:",
+        "new": "    if False:",
+        "test": "tests/test_amphibious_quorum.py::test_same_domain_approvals_do_not_satisfy_domain_threshold",
+    },
+    {
+        "id": "foam-skip-coarsening-limit",
+        "file": "src/amphibious_quorum.py",
+        "old": "    if max_weight > max_domain_weight:",
+        "new": "    if False:",
+        "test": "tests/test_amphibious_quorum.py::test_foam_margin_balanced_spread_passes_and_coarsening_is_refused",
+    },
+    {
+        "id": "surfacing-skip-counter-monotonicity",
+        "file": "src/surfacing.py",
+        "old": "        if last is not None and counter <= last:",
+        "new": "        if False:",
+        "test": "tests/test_surfacing.py::test_wrong_era_commitment_domain_or_replayed_counter_is_refused",
+    },
+    {
+        "id": "surfacing-skip-anchor-digest",
+        "file": "src/surfacing.py",
+        "old": "            if receipt.get(\"digest\") != digest:",
+        "new": "            if False:",
+        "test": "tests/test_surfacing.py::test_anchor_is_required_and_checked_before_state_is_recorded",
+    },
+    {
+        "id": "surfacing-skip-burst-reason",
+        "file": "src/surfacing.py",
+        "old": "            or not reason.strip()",
+        "new": "            or False",
+        "test": "tests/test_surfacing.py::test_burst_receipt_is_signed_and_rejects_tamper_wrong_era_and_wrong_custodian",
+    },
+]
+
+
+def _sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _run_pytest(args: list[str]) -> tuple[int, str]:
+    proc = subprocess.run(
+        [sys.executable, "-m", "pytest", *args, "-q", "--tb=short", "-p", "no:cacheprovider"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=180,
+    )
+    return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
+
+
+def main() -> int:
+    baseline_rc, baseline_out = _run_pytest(["tests"])
+    lines = [f"mutation check {datetime.now(timezone.utc).isoformat()}"]
+    lines.append(f"baseline pytest tests: exit={baseline_rc}")
+    lines.append(baseline_out.strip())
+    print(lines[-1])
+    if baseline_rc != 0:
+        print("baseline failed; mutation check not run")
+        return 1
+
+    caught = 0
+    missed = 0
+    for mutation in MUTATIONS:
+        path = ROOT / mutation["file"]
+        original = path.read_bytes()
+        before = _sha256(original)
+        old = mutation["old"].encode("utf-8")
+        new = mutation["new"].encode("utf-8")
+        count = original.count(old)
+        if count != 1:
+            lines.append(
+                f"{mutation['id']}: UNAPPLIED anchor count={count} (need 1)"
+            )
+            print(lines[-1])
+            missed += 1
+            continue
+        mutated = original.replace(old, new, 1)
+        path.write_bytes(mutated)
+        try:
+            rc, out = _run_pytest([mutation["test"]])
+        finally:
+            path.write_bytes(original)
+        after = _sha256(path.read_bytes())
+        failed = re.search(r"(\d+) failed", out)
+        skipped = re.search(r"(\d+) skipped", out)
+        caught_here = rc == 1 and bool(failed) and int(failed.group(1)) > 0
+        if skipped:
+            caught_here = False
+        status = "CAUGHT" if caught_here else "MISSED"
+        if caught_here:
+            caught += 1
+        else:
+            missed += 1
+        lines.append(
+            f"{mutation['id']}: {status} test={mutation['test']} "
+            f"exit={rc} failed={failed.group(1) if failed else 0} "
+            f"skipped={skipped.group(1) if skipped else 0} "
+            f"restored={before == after} sha256={before}"
+        )
+        if not caught_here:
+            lines.append(out.strip())
+        print(lines[-1])
+
+    lines.append(f"summary: caught={caught} missed={missed} total={len(MUTATIONS)}")
+    print(lines[-1])
+    evidence_dir = ROOT / "evidence"
+    evidence_dir.mkdir(exist_ok=True)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    log_path = evidence_dir / f"mutation-check-{stamp}.txt"
+    log_path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    print(f"log: {log_path}")
+    return 0 if missed == 0 and caught == len(MUTATIONS) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

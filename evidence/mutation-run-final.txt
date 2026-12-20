@@ -1,0 +1,15 @@
+....................                                                     [100%]
+20 passed in 0.56s
+germline-skip-signature: CAUGHT test=tests/test_germline_soma.py::test_substituted_new_root_and_wrong_germline_key_are_refused exit=1 failed=1 skipped=0 restored=True sha256=d9846f78a25f943254cc1715c74759e5de7b339031e2c5454d728d139b7d8cba
+germline-skip-old-commitment: CAUGHT test=tests/test_germline_soma.py::test_replayed_or_cross_soma_approval_is_refused exit=1 failed=1 skipped=0 restored=True sha256=d9846f78a25f943254cc1715c74759e5de7b339031e2c5454d728d139b7d8cba
+germline-skip-veto-action-binding: CAUGHT test=tests/test_germline_soma.py::test_germline_veto_is_bound_to_action_era_and_cannot_authorize_rotation exit=1 failed=1 skipped=0 restored=True sha256=d9846f78a25f943254cc1715c74759e5de7b339031e2c5454d728d139b7d8cba
+common-skip-suite-check: CAUGHT test=tests/test_germline_soma.py::test_substituted_new_root_and_wrong_germline_key_are_refused exit=1 failed=1 skipped=0 restored=True sha256=867cf2dd5f47792bcc82fe8e2042ea8bf1d3b9d18cf1729ef14b5f707a1641a5
+common-skip-statement-era-check: CAUGHT test=tests/test_germline_soma.py::test_substituted_new_root_and_wrong_germline_key_are_refused exit=1 failed=1 skipped=0 restored=True sha256=867cf2dd5f47792bcc82fe8e2042ea8bf1d3b9d18cf1729ef14b5f707a1641a5
+quorum-skip-phase-check: CAUGHT test=tests/test_amphibious_quorum.py::test_two_phases_and_distinct_domains_required exit=1 failed=1 skipped=0 restored=True sha256=e5a75d0b12048ff68fc661f915f52bd876559bd7648780ceb25a2fbcb7d793b7
+quorum-skip-domain-threshold: CAUGHT test=tests/test_amphibious_quorum.py::test_same_domain_approvals_do_not_satisfy_domain_threshold exit=1 failed=1 skipped=0 restored=True sha256=e5a75d0b12048ff68fc661f915f52bd876559bd7648780ceb25a2fbcb7d793b7
+foam-skip-coarsening-limit: CAUGHT test=tests/test_amphibious_quorum.py::test_foam_margin_balanced_spread_passes_and_coarsening_is_refused exit=1 failed=1 skipped=0 restored=True sha256=e5a75d0b12048ff68fc661f915f52bd876559bd7648780ceb25a2fbcb7d793b7
+surfacing-skip-counter-monotonicity: CAUGHT test=tests/test_surfacing.py::test_wrong_era_commitment_domain_or_replayed_counter_is_refused exit=1 failed=1 skipped=0 restored=True sha256=df9262bd9b8cf8ce208584ce0584019c8efb7a9f793231434e2dc5ea6ccd028e
+surfacing-skip-anchor-digest: CAUGHT test=tests/test_surfacing.py::test_anchor_is_required_and_checked_before_state_is_recorded exit=1 failed=1 skipped=0 restored=True sha256=df9262bd9b8cf8ce208584ce0584019c8efb7a9f793231434e2dc5ea6ccd028e
+surfacing-skip-burst-reason: CAUGHT test=tests/test_surfacing.py::test_burst_receipt_is_signed_and_rejects_tamper_wrong_era_and_wrong_custodian exit=1 failed=1 skipped=0 restored=True sha256=df9262bd9b8cf8ce208584ce0584019c8efb7a9f793231434e2dc5ea6ccd028e
+summary: caught=11 missed=0 total=11
+log: C:\algo\algovoi-bubble-production\evidence\mutation-check-20261220T085710Z.txt

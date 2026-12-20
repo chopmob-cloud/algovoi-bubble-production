@@ -17,15 +17,19 @@ changing key derivation, the seal format or I9.
 - **Amphibious quorum** requires approvals from both configured phases and from
   distinct custody domains. The approval payload is bound to request id, action
   digest, era, nonce, approver id, domain and phase, and the verifier rejects
-  self-reported phase mismatches, duplicates, stale eras and tampered payloads.
+  self-reported phase mismatches, duplicates, stale eras, tampered payloads and
+  a registry that repeats one public key across entries.
 - **Foam margin** computes how many distinct domains must be compromised to
   reach the share threshold. A concentrated distribution is refused even if the
   raw count meets the threshold. The calculation is static over supplied
-  weights; it is not a live probe and does not reshare anything.
+  weights; it is not a live probe and does not reshare anything. Non-finite
+  totals and numbers too large to represent as finite floats are refused.
 - **Surfacing and burst receipts** make custody activity visible. Missing
   surfacing quarantines a domain and raises a rotation alarm. It never destroys
   a share and never blocks I9. Burst receipts bind the end of an authority to
-  the custodian key, era, commitment, counter and reason.
+  the custodian key, era, commitment, counter and a non-empty bounded reason;
+  duplicates of a custodian public key across domains are refused at registry
+  construction.
 
 ## What is explicitly rejected or deferred
 

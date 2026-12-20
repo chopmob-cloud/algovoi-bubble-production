@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 import pytest
 
+import production_common as PC
 import surfacing as SF
 
 
@@ -100,5 +101,26 @@ def test_burst_receipt_is_signed_and_rejects_tamper_wrong_era_and_wrong_custodia
         "payload": {**receipt["payload"], "share_commitment": "99" * 32},
     }
     assert SF.verify_burst_receipt(tampered_commitment, c1, expected_era=3) is False
-    bad_reason = SF.make_burst_receipt(c1, k1, era=3, last_counter=9, reason="")
-    assert SF.verify_burst_receipt(bad_reason, c1, expected_era=3) is False
+    with pytest.raises(SF.SurfacingError):
+        SF.make_burst_receipt(c1, k1, era=3, last_counter=9, reason="")
+    with pytest.raises(SF.SurfacingError):
+        SF.make_burst_receipt(c1, k1, era=3, last_counter=9, reason="x" * 257)
+    forged_empty = PC.sign_payload(
+        k1,
+        {**receipt["payload"], "reason": ""},
+        era=3,
+        suite_id=SF.PRODUCTION_SUITE,
+    )
+    assert SF.verify_burst_receipt(forged_empty, c1, expected_era=3) is False
+
+
+def test_registry_rejects_duplicate_public_key_across_domains():
+    c1, _ = _custodian("c1", "d1", "aa" * 32)
+    twin = SF.Custodian(
+        custodian_id="twin",
+        domain="d2",
+        share_commitment="bb" * 32,
+        public=c1.public,
+    )
+    with pytest.raises(SF.SurfacingError):
+        SF.SurfacingMonitor({c1.custodian_id: c1, twin.custodian_id: twin})

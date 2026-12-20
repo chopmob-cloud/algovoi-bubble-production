@@ -58,5 +58,5 @@ python scripts/mutation_check.py
 python -m build
 ```
 
-Expected: 20 tests pass; mutation check catches all listed guards and restores
+Expected: 23 tests pass; mutation check catches all listed guards and restores
 every source file with a matching SHA-256; wheel builds locally.

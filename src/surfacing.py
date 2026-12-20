@@ -160,8 +160,8 @@ def make_burst_receipt(
         raise SurfacingError("era must be an integer >= 1")
     if not _is_int(last_counter) or last_counter < 0:
         raise SurfacingError("last_counter must be an integer >= 0")
-    if not isinstance(reason, str):
-        raise SurfacingError("reason must be a string")
+    if not isinstance(reason, str) or not reason.strip() or len(reason) > MAX_REASON_LEN:
+        raise SurfacingError("reason must be a non-empty bounded string")
     payload = {
         "schema": SCHEMA,
         "type": BURST_TYPE,
@@ -261,6 +261,7 @@ class SurfacingMonitor:
             except TypeError as exc:
                 raise SurfacingError("registry must be a mapping or iterable") from exc
         domains: set[str] = set()
+        public_keys: set[tuple[bytes, bytes]] = set()
         for custodian in source:
             if not isinstance(custodian, Custodian):
                 raise SurfacingError("registry entries must be Custodian objects")
@@ -272,8 +273,14 @@ class SurfacingMonitor:
                 raise SurfacingError(
                     f"duplicate custodian domain: {custodian.domain}"
                 )
+            public_id = (custodian.public.classical, custodian.public.pqc)
+            if public_id in public_keys:
+                raise SurfacingError(
+                    "duplicate custodian public key across registry entries"
+                )
             custodians[custodian.custodian_id] = custodian
             domains.add(custodian.domain)
+            public_keys.add(public_id)
         if not custodians:
             raise SurfacingError("registry must not be empty")
         self._custodians = custodians

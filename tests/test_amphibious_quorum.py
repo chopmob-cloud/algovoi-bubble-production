@@ -160,3 +160,44 @@ def test_weighted_margin_supports_fractional_weights_and_refuses_bad_inputs():
     ]:
         with pytest.raises(AQ.AmphibiousError):
             AQ.assess_foam_margin(weights, threshold=threshold)
+
+
+def test_foam_margin_rejects_overflow_and_unrepresentable_numbers():
+    with pytest.raises(AQ.AmphibiousError):
+        AQ.assess_foam_margin(
+            {"d1": 1e308, "d2": 1e308},
+            threshold=1e308,
+            max_domain_weight=0.4,
+            min_margin=1,
+            min_domains=2,
+        )
+    with pytest.raises(AQ.AmphibiousError):
+        AQ.assess_foam_margin({"d1": 10**400, "d2": 1}, threshold=1)
+    with pytest.raises(AQ.AmphibiousError):
+        AQ.assess_foam_margin({"d1": 1, "d2": 1}, threshold=10**400)
+
+
+def test_registry_rejects_duplicate_public_key_across_domains():
+    water, key = AQ.register_approver("w1", "d1", "water")
+    twin = AQ.Approver(
+        approver_id="twin",
+        domain="d2",
+        phase="air",
+        public=water.public,
+    )
+    request = AQ.create_request(
+        request_id="req-twin", action_digest="ab" * 32, era=4, nonce="n-twin"
+    )
+    approvals = [
+        AQ.sign_approval(water, key, request),
+        AQ.sign_approval(twin, key, request),
+    ]
+    decision = AQ.evaluate_quorum(
+        request,
+        approvals,
+        {water.approver_id: water, twin.approver_id: twin},
+        threshold=2,
+        min_domains=2,
+    )
+    assert decision.ok is False
+    assert decision.reasons == ("malformed_registry",)

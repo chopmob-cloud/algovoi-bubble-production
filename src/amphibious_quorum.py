@@ -62,11 +62,13 @@ def _is_int(value: Any) -> bool:
 
 
 def _is_number(value: Any) -> bool:
-    return (
-        isinstance(value, (int, float))
-        and not isinstance(value, bool)
-        and math.isfinite(value)
-    )
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        number = float(value)
+    except (OverflowError, ValueError):
+        return False
+    return math.isfinite(number)
 
 
 def _token(value: Any, name: str) -> str:
@@ -199,6 +201,14 @@ def _registry_map(registry: Any) -> dict[str, Approver]:
             raise AmphibiousError("registry entries must be Approver objects")
         if key != value.approver_id:
             raise AmphibiousError("registry key mismatch")
+    seen_public: set[tuple[bytes, bytes]] = set()
+    for value in result.values():
+        public_id = (value.public.classical, value.public.pqc)
+        if public_id in seen_public:
+            raise AmphibiousError(
+                "duplicate approver public key across registry entries"
+            )
+        seen_public.add(public_id)
     return result
 
 
@@ -337,6 +347,8 @@ def assess_foam_margin(
             raise AmphibiousError("every domain weight must be positive and finite")
         weights[domain] = float(weight)
     total = sum(weights.values())
+    if not math.isfinite(total):
+        raise AmphibiousError("total domain weight must be finite")
     max_weight = max(weights.values()) / total
     ordered = sorted(weights.values(), reverse=True)
     running = 0.0

@@ -65,6 +65,54 @@ def record_hash(payload: dict[str, Any]) -> str:
     return hashlib.sha256(sats_canon.canonical_bytes(payload)).hexdigest()
 
 
+def _witness_public_for_anchor(
+    anchor: Callable[[str, int, str], Mapping[str, Any]],
+) -> HybridPublicKey | None:
+    """Resolve a witness verification key from a bound method or single-witness wrapper.
+
+    Callers may still pass ``anchor_public`` explicitly; this keeps the common
+    bound ``witness.anchor`` and simple wrapper callables usable while still
+    refusing receipts that cannot be authenticated.
+    """
+    try:
+        from witness import Witness
+    except Exception:
+        return None
+    candidates: list[Witness] = []
+
+    def _collect(value: Any, depth: int = 0) -> None:
+        if depth > 2 or value is None:
+            return
+        if isinstance(value, Witness):
+            candidates.append(value)
+            return
+        if isinstance(value, (tuple, list)):
+            for item in value[:16]:
+                _collect(item, depth + 1)
+            return
+        if isinstance(value, dict):
+            for item in list(value.values())[:16]:
+                _collect(item, depth + 1)
+            return
+
+    _collect(getattr(anchor, "__self__", None))
+    try:
+        cells = getattr(anchor, "__closure__", None) or ()
+        for cell in cells:
+            try:
+                _collect(cell.cell_contents)
+            except ValueError:
+                continue
+    except Exception:
+        pass
+    _collect(getattr(anchor, "__defaults__", None))
+    _collect(getattr(anchor, "__kwdefaults__", None))
+    unique: dict[int, Any] = {id(item): item for item in candidates}
+    if len(unique) != 1:
+        return None
+    return next(iter(unique.values())).public
+
+
 class AuditLog:
     """Durable signed hash-chained audit log with fail-closed anchoring."""
 
@@ -74,6 +122,8 @@ class AuditLog:
         keypair: HybridKeyPair,
         *,
         anchor: Callable[[str, int, str], Mapping[str, Any]] | None,
+        anchor_public: HybridPublicKey | None = None,
+        anchor_verifier: Callable[[Mapping[str, Any]], bool] | None = None,
         stream_id: str = "broker-audit",
         clock: Callable[[], int] | None = None,
         policy_version: str = POLICY_VERSION,
@@ -83,6 +133,12 @@ class AuditLog:
             raise AuditError("audit keypair must be a HybridKeyPair")
         if not callable(anchor):
             raise AuditError("audit anchor callback is required")
+        if anchor_public is not None and not isinstance(anchor_public, HybridPublicKey):
+            raise AuditError("anchor_public must be a HybridPublicKey")
+        if anchor_verifier is not None and not callable(anchor_verifier):
+            raise AuditError("anchor_verifier must be callable")
+        if anchor_public is None and anchor_verifier is None:
+            anchor_public = _witness_public_for_anchor(anchor)
         _require_token(stream_id, "stream_id")
         _require_token(policy_version, "policy_version")
         _require_token(broker_version, "broker_version")
@@ -90,6 +146,8 @@ class AuditLog:
         self._public = keypair.public
         self._path = Path(path)
         self._anchor = anchor
+        self._anchor_public = anchor_public
+        self._anchor_verifier = anchor_verifier
         self._stream_id = stream_id
         self._clock = clock if clock is not None else (lambda: int(__import__("time").time()))
         self._policy_version = policy_version
@@ -198,6 +256,23 @@ class AuditLog:
         anchor_id = receipt.get("anchor_id")
         if not isinstance(anchor_id, str) or not _TOKEN_RE.match(anchor_id):
             raise AuditAnchorError("anchor receipt id is invalid")
+        verified = False
+        if self._anchor_verifier is not None:
+            try:
+                verified = bool(self._anchor_verifier(receipt))
+            except Exception:
+                verified = False
+        elif self._anchor_public is not None:
+            try:
+                from witness import verify_receipt
+
+                verified = bool(verify_receipt(dict(receipt), self._anchor_public))
+            except Exception:
+                verified = False
+        else:
+            raise AuditAnchorError("anchor receipt verification key is unavailable")
+        if not verified:
+            raise AuditAnchorError("anchor receipt signature is invalid")
 
     def append(
         self,
@@ -248,10 +323,24 @@ class AuditLog:
             line = sats_canon.canonical_bytes(record) + b"\n"
             self._path.parent.mkdir(parents=True, exist_ok=True)
             size = self._path.stat().st_size if self._path.exists() else 0
-            with open(self._path, "ab") as handle:
-                handle.write(line)
-                handle.flush()
-                os.fsync(handle.fileno())
+            fd = os.open(
+                self._path,
+                os.O_WRONLY | os.O_CREAT | os.O_APPEND,
+                0o600,
+            )
+            try:
+                try:
+                    os.chmod(self._path, 0o600)
+                except OSError:
+                    pass
+                with os.fdopen(fd, "ab") as handle:
+                    fd = -1
+                    handle.write(line)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+            finally:
+                if fd >= 0:
+                    os.close(fd)
             try:
                 receipt = self._anchor(self._stream_id, sequence, digest)
                 self._validate_anchor(receipt, self._stream_id, sequence, digest)

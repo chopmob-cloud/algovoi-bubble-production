@@ -13,15 +13,65 @@ import json
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
+import re
 import threading
 from typing import Any
 
 import era_custody as EC
 import germline_soma as GS
-from production_common import HybridPublicKey
+from production_common import (
+    HybridKeyPair,
+    HybridPublicKey,
+    sign_payload,
+    verify_signed_statement,
+)
 
 STATE_SCHEMA = "bubble-production-rotation-state-v1"
+REVOCATION_SCHEMA = "bubble-production-revocation-v1"
+REVOCATION_OWNER_TYPE = "revocation-owner"
+REVOCATION_QUORUM_TYPE = "revocation-quorum"
 _HEX_RE = "0123456789abcdef"
+_TOKEN_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}\Z")
+
+
+def _require_bounded_text(value: Any, name: str, max_length: int = 256) -> str:
+    if (
+        not isinstance(value, str)
+        or not value
+        or len(value) > max_length
+        or any(ord(ch) < 32 for ch in value)
+    ):
+        raise RotationError(f"{name} must be bounded non-empty text")
+    return value
+
+
+@dataclass(frozen=True)
+class RevocationPolicy:
+    """Owner key plus the distinct quorum signers allowed to authorise revocation."""
+
+    owner_public: HybridPublicKey
+    quorum_publics: dict[str, HybridPublicKey]
+    quorum_threshold: int
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.owner_public, HybridPublicKey):
+            raise RotationError("revocation owner_public must be a HybridPublicKey")
+        if not isinstance(self.quorum_publics, dict) or not self.quorum_publics:
+            raise RotationError("revocation quorum_publics must be a non-empty map")
+        for key_id, public in self.quorum_publics.items():
+            if not isinstance(key_id, str) or not _TOKEN_RE.match(key_id):
+                raise RotationError("revocation quorum signer id is invalid")
+            if not isinstance(public, HybridPublicKey):
+                raise RotationError("revocation quorum public key is invalid")
+        if (
+            not _is_int(self.quorum_threshold)
+            or self.quorum_threshold < 1
+            or self.quorum_threshold > len(self.quorum_publics)
+        ):
+            raise RotationError("revocation quorum threshold is invalid")
+        public_values = [repr(public) for public in self.quorum_publics.values()]
+        if len(set(public_values)) != len(public_values):
+            raise RotationError("revocation quorum public keys must be distinct")
 
 
 class RotationError(ValueError):
@@ -94,6 +144,69 @@ def plan_rotation(
     )
 
 
+def _revocation_payload(
+    plan: RotationPlan,
+    *,
+    statement_type: str,
+    reason: str,
+    signer_id: str | None = None,
+) -> dict[str, Any]:
+    if not isinstance(plan, RotationPlan):
+        raise RotationError("plan must be a RotationPlan")
+    if plan.mode != "revocation":
+        raise RotationError("revocation authorization requires a revocation plan")
+    _require_bounded_text(reason, "reason")
+    payload: dict[str, Any] = {
+        "schema": REVOCATION_SCHEMA,
+        "type": statement_type,
+        "action_digest": plan.action_digest,
+        "old_commitment": plan.old_commitment,
+        "new_commitment": plan.new_commitment,
+        "mode": "revocation",
+        "reason": reason,
+    }
+    if signer_id is not None:
+        if not isinstance(signer_id, str) or not _TOKEN_RE.match(signer_id):
+            raise RotationError("revocation signer_id is invalid")
+        payload["signer_id"] = signer_id
+    return payload
+
+
+def sign_owner_authorization(
+    owner_keypair: HybridKeyPair, plan: RotationPlan, *, reason: str
+) -> dict[str, Any]:
+    if not isinstance(owner_keypair, HybridKeyPair):
+        raise RotationError("owner signer must be a HybridKeyPair")
+    return sign_payload(
+        owner_keypair,
+        _revocation_payload(
+            plan, statement_type=REVOCATION_OWNER_TYPE, reason=reason
+        ),
+        era=0,
+    )
+
+
+def sign_quorum_authorization(
+    quorum_keypair: HybridKeyPair,
+    plan: RotationPlan,
+    *,
+    signer_id: str,
+    reason: str,
+) -> dict[str, Any]:
+    if not isinstance(quorum_keypair, HybridKeyPair):
+        raise RotationError("quorum signer must be a HybridKeyPair")
+    return sign_payload(
+        quorum_keypair,
+        _revocation_payload(
+            plan,
+            statement_type=REVOCATION_QUORUM_TYPE,
+            reason=reason,
+            signer_id=signer_id,
+        ),
+        era=0,
+    )
+
+
 class RotationManager:
     """Resumable per-item re-seal with mandatory verification before retire."""
 
@@ -106,18 +219,24 @@ class RotationManager:
         new_shards: list[bytes],
         new_metadata: dict[str, Any],
         germline_public: HybridPublicKey,
+        revocation_policy: RevocationPolicy | None = None,
         state_path: str | os.PathLike[str],
     ) -> None:
         if not isinstance(plan, RotationPlan):
             raise RotationError("plan must be a RotationPlan")
         if not isinstance(germline_public, HybridPublicKey):
             raise RotationError("germline_public is required")
+        if revocation_policy is not None and not isinstance(
+            revocation_policy, RevocationPolicy
+        ):
+            raise RotationError("revocation_policy must be a RevocationPolicy")
         self._plan = plan
         self._old_shards = list(old_shards)
         self._old_metadata = old_metadata
         self._new_shards = list(new_shards)
         self._new_metadata = new_metadata
         self._germline_public = germline_public
+        self._revocation_policy = revocation_policy
         self._state_path = Path(state_path)
         self._lock = threading.RLock()
         self._state = self._load()
@@ -259,12 +378,86 @@ class RotationManager:
                     raise RotationError("rotation plaintext mismatch")
             return {"verified": len(items)}
 
+    def _verify_revocation_statement(
+        self,
+        statement: Any,
+        public: HybridPublicKey,
+        *,
+        statement_type: str,
+        signer_id: str | None = None,
+    ) -> bool:
+        if not verify_signed_statement(statement, public, expected_era=0):
+            return False
+        payload = statement["payload"]
+        expected_keys = {
+            "schema",
+            "type",
+            "action_digest",
+            "old_commitment",
+            "new_commitment",
+            "mode",
+            "reason",
+        }
+        if signer_id is not None:
+            expected_keys.add("signer_id")
+        if set(payload) != expected_keys:
+            return False
+        return (
+            payload["schema"] == REVOCATION_SCHEMA
+            and payload["type"] == statement_type
+            and payload["action_digest"] == self._plan.action_digest
+            and payload["old_commitment"] == self._plan.old_commitment
+            and payload["new_commitment"] == self._plan.new_commitment
+            and payload["mode"] == "revocation"
+            and (
+                signer_id is None
+                or payload.get("signer_id") == signer_id
+            )
+        )
+
+    def _check_revocation_authorization(
+        self,
+        owner_authorization: Any,
+        quorum_authorizations: Any,
+    ) -> None:
+        policy = self._revocation_policy
+        if policy is None:
+            raise RotationError("revocation policy is not configured")
+        if not self._verify_revocation_statement(
+            owner_authorization,
+            policy.owner_public,
+            statement_type=REVOCATION_OWNER_TYPE,
+        ):
+            raise RotationError("revocation owner authorization is invalid")
+        if not isinstance(quorum_authorizations, (list, tuple)):
+            raise RotationError("revocation quorum authorizations must be a sequence")
+        seen: set[str] = set()
+        for statement in quorum_authorizations:
+            payload = statement.get("payload") if isinstance(statement, dict) else None
+            signer_id = payload.get("signer_id") if isinstance(payload, dict) else None
+            if not isinstance(signer_id, str) or signer_id not in policy.quorum_publics:
+                raise RotationError("revocation quorum authorization signer is invalid")
+            if signer_id in seen:
+                raise RotationError("revocation quorum authorization duplicates a signer")
+            if not self._verify_revocation_statement(
+                statement,
+                policy.quorum_publics[signer_id],
+                statement_type=REVOCATION_QUORUM_TYPE,
+                signer_id=signer_id,
+            ):
+                raise RotationError("revocation quorum authorization is invalid")
+            seen.add(signer_id)
+        if len(seen) < policy.quorum_threshold:
+            raise RotationError("revocation quorum authorization threshold not met")
+
     def _check_vetoes(
         self,
         vetoes: list[dict[str, Any]] | tuple[dict[str, Any], ...],
         *,
-        owner_approval: bool,
-        revocation_quorum: bool,
+        owner_authorization: Any = None,
+        quorum_authorizations: Any = (),
+        owner_approval: bool = False,
+        revocation_quorum: bool = False,
     ) -> None:
         valid_vetoes = 0
         for veto in vetoes:
@@ -277,10 +470,20 @@ class RotationManager:
                 raise RotationError("veto signature or binding is invalid")
             valid_vetoes += 1
         if self._plan.mode == "revocation":
-            if not owner_approval:
-                raise RotationError("revocation requires owner approval")
-            if not revocation_quorum:
-                raise RotationError("revocation requires quorum authorization")
+            if owner_approval or revocation_quorum:
+                raise RotationError(
+                    "revocation requires signed owner and quorum proof, "
+                    "not caller booleans"
+                )
+            if owner_authorization is None:
+                raise RotationError("revocation requires signed owner authorization")
+            if not quorum_authorizations:
+                raise RotationError(
+                    "revocation requires signed quorum authorizations"
+                )
+            self._check_revocation_authorization(
+                owner_authorization, quorum_authorizations
+            )
             return
         if valid_vetoes:
             raise RotationError("rotation vetoed by governance")
@@ -289,6 +492,8 @@ class RotationManager:
         self,
         *,
         vetoes: list[dict[str, Any]] | tuple[dict[str, Any], ...] = (),
+        owner_authorization: Any = None,
+        quorum_authorizations: Any = (),
         owner_approval: bool = False,
         revocation_quorum: bool = False,
     ) -> GS.SomaState:
@@ -305,6 +510,8 @@ class RotationManager:
                 raise RotationError("rotation has no re-sealed items")
             self._check_vetoes(
                 vetoes,
+                owner_authorization=owner_authorization,
+                quorum_authorizations=quorum_authorizations,
                 owner_approval=owner_approval,
                 revocation_quorum=revocation_quorum,
             )

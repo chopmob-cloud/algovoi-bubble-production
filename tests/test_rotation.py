@@ -8,6 +8,7 @@ import pytest
 
 import era_custody as EC
 import germline_soma as GS
+import production_common as PC
 import rotation as R
 
 HABITAT = b"rotation-habitat"
@@ -17,6 +18,17 @@ def _setup(tmp_path, *, mode="routine", items=2):
     germline = GS.create_germline()
     old = GS.create_soma(era=1)
     new_root = GS.create_soma_root()
+    owner_key = PC.HybridKeyPair.generate()
+    quorum_keys = {
+        "q1": PC.HybridKeyPair.generate(),
+        "q2": PC.HybridKeyPair.generate(),
+        "q3": PC.HybridKeyPair.generate(),
+    }
+    revocation_policy = R.RevocationPolicy(
+        owner_public=owner_key.public,
+        quorum_publics={k: v.public for k, v in quorum_keys.items()},
+        quorum_threshold=2,
+    )
     approval = GS.approve_rotation(germline, old, new_root, reason="rotate")
     old_split = EC.split_root(old.root, threshold=2, shares=3)
     new_split = EC.split_root(new_root, threshold=2, shares=3)
@@ -31,6 +43,7 @@ def _setup(tmp_path, *, mode="routine", items=2):
         new_shards=new_split["shards"],
         new_metadata=new_split["metadata"],
         germline_public=germline.public,
+        revocation_policy=revocation_policy,
         state_path=tmp_path / "rotation-state.json",
     )
     data = {}
@@ -52,6 +65,9 @@ def _setup(tmp_path, *, mode="routine", items=2):
         "old": old,
         "new_root": new_root,
         "plan": plan,
+        "owner_key": owner_key,
+        "quorum_keys": quorum_keys,
+        "revocation_policy": revocation_policy,
         "old_split": old_split,
         "new_split": new_split,
         "manager": manager,
@@ -68,6 +84,7 @@ def _new_manager(fixture, tmp_path):
         new_shards=fixture["new_split"]["shards"],
         new_metadata=fixture["new_split"]["metadata"],
         germline_public=fixture["germline"].public,
+        revocation_policy=fixture["revocation_policy"],
         state_path=tmp_path / "rotation-state.json",
     )
 
@@ -154,13 +171,56 @@ def test_routine_rotation_is_vetoable_and_revocation_needs_owner_and_quorum(tmp_
     )
     with pytest.raises(R.RotationError, match="owner"):
         revocation["manager"].finalize(vetoes=[revocation_veto])
-    with pytest.raises(R.RotationError, match="quorum"):
-        revocation["manager"].finalize(owner_approval=True, vetoes=[revocation_veto])
-    assert (
+    with pytest.raises(R.RotationError, match="booleans"):
         revocation["manager"].finalize(
+            vetoes=[revocation_veto],
             owner_approval=True,
             revocation_quorum=True,
+        )
+
+    owner_proof = R.sign_owner_authorization(
+        revocation["owner_key"], revocation["plan"], reason="owner approves"
+    )
+    quorum_proofs = [
+        R.sign_quorum_authorization(
+            revocation["quorum_keys"][signer],
+            revocation["plan"],
+            signer_id=signer,
+            reason="quorum approves",
+        )
+        for signer in ("q1", "q2")
+    ]
+    with pytest.raises(R.RotationError, match="requires signed quorum"):
+        revocation["manager"].finalize(
+            vetoes=[revocation_veto], owner_authorization=owner_proof
+        )
+    forged_owner = R.sign_owner_authorization(
+        PC.HybridKeyPair.generate(), revocation["plan"], reason="forged"
+    )
+    with pytest.raises(R.RotationError):
+        revocation["manager"].finalize(
             vetoes=[revocation_veto],
+            owner_authorization=forged_owner,
+            quorum_authorizations=quorum_proofs,
+        )
+    with pytest.raises(R.RotationError, match="threshold"):
+        revocation["manager"].finalize(
+            vetoes=[revocation_veto],
+            owner_authorization=owner_proof,
+            quorum_authorizations=quorum_proofs[:1],
+        )
+    duplicate_quorum = [quorum_proofs[0], quorum_proofs[0]]
+    with pytest.raises(R.RotationError, match="duplicates"):
+        revocation["manager"].finalize(
+            vetoes=[revocation_veto],
+            owner_authorization=owner_proof,
+            quorum_authorizations=duplicate_quorum,
+        )
+    assert (
+        revocation["manager"].finalize(
+            vetoes=[revocation_veto],
+            owner_authorization=owner_proof,
+            quorum_authorizations=quorum_proofs,
         )
         is not None
     )

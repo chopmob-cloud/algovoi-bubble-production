@@ -60,6 +60,22 @@ def test_witness_requires_separate_host_and_persists_heads(tmp_path):
             broker_host="h-broker",
             key_id="w1",
         )
+    with pytest.raises(W.WitnessError):
+        W.Witness(
+            PC.HybridKeyPair.generate(),
+            tmp_path / "w-case.json",
+            host="H-BROKER",
+            broker_host="h-broker",
+            key_id="w1",
+        )
+    with pytest.raises(W.WitnessError):
+        W.Witness(
+            PC.HybridKeyPair.generate(),
+            tmp_path / "w-dot.json",
+            host="h-broker.",
+            broker_host="h-broker",
+            key_id="w1",
+        )
     keypair = PC.HybridKeyPair.generate()
     path = tmp_path / "w.json"
     first = W.Witness(
@@ -72,6 +88,28 @@ def test_witness_requires_separate_host_and_persists_heads(tmp_path):
     assert second.head("s")["sequence"] == 1
     with pytest.raises(W.WitnessConflictError):
         second.anchor("s", 1, "bb" * 32)
+
+
+def test_stale_witness_instance_reloads_and_cannot_overwrite_head(tmp_path):
+    keypair = PC.HybridKeyPair.generate()
+    path = tmp_path / "w.json"
+    live = W.Witness(
+        keypair, path, host="h-witness", broker_host="h-broker", key_id="w1"
+    )
+    live.anchor("s", 1, "11" * 32)
+    stale = W.Witness(
+        keypair, path, host="h-witness", broker_host="h-broker", key_id="w1"
+    )
+    live.anchor("s", 2, "22" * 32)
+    with pytest.raises(W.WitnessConflictError):
+        stale.anchor("s", 2, "33" * 32)
+    fresh = W.Witness(
+        keypair, path, host="h-witness", broker_host="h-broker", key_id="w1"
+    )
+    head = fresh.head("s")
+    assert head is not None
+    assert head["sequence"] == 2
+    assert head["digest"] == "22" * 32
 
 
 def test_witness_rejects_malformed_inputs(tmp_path):

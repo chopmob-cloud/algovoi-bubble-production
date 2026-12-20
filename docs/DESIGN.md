@@ -79,9 +79,12 @@ topology. Those are Phase 2/3/4 controls.
   `policy_refusal` records.
 - Every authorized operation writes and anchors an audit record before any
   signing or ceremony authority is returned. `AuditLog` fsyncs each canonical
-  record, checks the chain, verifies the anchor receipt shape/binding and
-  truncates the record back if anchoring fails, raising `AuditAnchorError`
-  without advancing the held head. The broker signs no response on that path.
+  record, checks the chain, enforces mode 0600, checks anchor receipt binding
+  and authenticates the receipt signature under the witness verification key
+  (explicit `anchor_public` or a bound/single-witness wrapper; unsigned echo
+  receipts and missing verification keys are refused). On any anchoring
+  failure it truncates the record back, raising `AuditAnchorError` without
+  advancing the held head. The broker signs no response on that path.
 - Responses are hybrid-signed by the broker, carry the request digest, and are
   checked by `BrokerClient` against the pinned 64-hex broker fingerprint and
   the original request. Substituted, wrongly signed or misdirected responses
@@ -97,10 +100,13 @@ hosts.
 
 - `witness.py` is a durable monotonic head witness with its own hybrid key and
   JSON store. Construction refuses a witness host equal to the declared broker
-  host; anchoring requires genesis sequence 1, refuses rollback, sequence gaps
-  and same-sequence digest conflicts, treats an identical retry as idempotent
-  and signs a receipt verifiable with the witness public key. Host separation
-  is on declared host names and is not remote attestation.
+  host after case-folding and trailing-dot normalisation; anchoring requires
+  genesis sequence 1, refuses rollback, sequence gaps and same-sequence digest
+  conflicts, reloads persisted state under a cross-process lock before each
+  read or write so stale instances cannot overwrite a newer head, treats an
+  identical retry as idempotent and signs a receipt verifiable with the witness
+  public key. Host separation is on declared host names and is not remote
+  attestation.
 - `ceremony.py` validates a short-lived request bound to the ceremony policy
   (allowed action, target era, topology, root commitment, certificate id,
   nonce and timestamp), verifies at least `k` distinct registered domain
@@ -117,9 +123,11 @@ hosts.
   but no root material. `verify_reseal` opens every old and new ciphertext and
   compares plaintext. `finalize` verifies before applying the lineage change
   and enforces governance: routine rotations are blocked by a valid veto,
-  while revocation requires both owner approval and quorum authorization.
-  `retire_old_root` refuses before finalize and marks the old root retired
-  logically; it never claims the old shares were destroyed.
+  while revocation requires a hybrid-signed owner authorisation and threshold
+  distinct hybrid-signed quorum authorisations, each bound to the revocation
+  action digest and commitments. Caller-supplied boolean approvals are
+  refused. `retire_old_root` refuses before finalize and marks the old root
+  retired logically; it never claims the old shares were destroyed.
 
 ## Complete ERA flow (Phase 1 integration)
 

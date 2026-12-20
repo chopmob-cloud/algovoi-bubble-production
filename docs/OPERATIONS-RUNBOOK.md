@@ -27,7 +27,8 @@ production-ready; it is not evidence that they have been drilled.
    re-sealed. Batches persist atomically and can resume after a crash.
 4. Call `verify_reseal()` and require every old/new plaintext pair to match
    before `finalize()`. Routine rotations stop on a valid veto; revocation
-   requires owner approval and quorum authorization.
+   requires a signed owner authorisation and threshold distinct signed quorum
+   authorisations (boolean approval flags are refused).
 5. Call `retire_old_root()` only after finalize. Retirement is logical: old
    shares are not physically destroyed. Retire or destroy old shares through
    the existing independent destruction path, and warn that unopened old
@@ -40,6 +41,15 @@ production-ready; it is not evidence that they have been drilled.
   `BrokerClient` and keep caller private keys off the broker host.
 - Keep `AuditLog` anchored before returning authority; if anchoring fails, stop
   privileged operations and reconcile the audit log head with the witness.
+  Supply the witness verification key (`anchor_public`) or use the bound
+  witness anchor; unsigned echo anchor callables are refused. Confirm
+  `audit.jsonl` is mode 0600 and the witness store is on a separate declared
+  host.
+- For revocation, collect a hybrid-signed owner authorisation and at least the
+  configured threshold of distinct signed quorum authorisations bound to the
+  revocation action; do not pass boolean approval flags. A routine veto cannot
+  authorise a routine rotation and does not replace the signed revocation
+  proofs.
 - Ceremony requests are short lived and carry one-time certificate and nonce
   values; approvals must come from distinct registered domain keys. Confirm the
   worker is the intended subprocess and that no root-return action is

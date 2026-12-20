@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 from pathlib import Path
 import pytest
 
@@ -64,6 +65,106 @@ def test_audit_appends_signed_hash_chain_and_anchors_each_record(tmp_path):
         log.keypair_public,
         expected_era=0,
     )
+    if os.name == "posix":
+        assert (tmp_path / "audit.jsonl").stat().st_mode & 0o777 == 0o600
+
+
+def test_audit_shape_checks_precede_permissive_verifier(tmp_path):
+    path = tmp_path / "audit.jsonl"
+
+    def wrong_digest(stream_id, sequence, digest):
+        return {
+            "stream_id": stream_id,
+            "sequence": sequence,
+            "digest": "00" * 32,
+            "anchor_id": "x",
+        }
+
+    log = AL.AuditLog(
+        path,
+        _keypair(),
+        anchor=wrong_digest,
+        anchor_verifier=lambda receipt: True,
+        clock=lambda: 1700000000,
+    )
+    with pytest.raises(AL.AuditAnchorError):
+        _append(log)
+    assert not path.exists() or path.read_bytes() == b""
+
+
+def test_audit_chmods_log_file_to_0600(tmp_path, monkeypatch):
+    path = tmp_path / "audit.jsonl"
+    calls = []
+    real_chmod = AL.os.chmod
+
+    def spy(target, mode):
+        calls.append((str(target), mode))
+        return real_chmod(target, mode)
+
+    monkeypatch.setattr(AL.os, "chmod", spy)
+    log = AL.AuditLog(
+        path, _keypair(), anchor=_witness(tmp_path).anchor, clock=lambda: 1700000000
+    )
+    _append(log)
+    assert (str(path), 0o600) in calls
+
+
+def test_audit_rejects_unsigned_forged_anchor_receipt_and_rolls_back(tmp_path):
+    path = tmp_path / "audit.jsonl"
+
+    def forged_anchor(stream_id, sequence, digest):
+        return {
+            "stream_id": stream_id,
+            "sequence": sequence,
+            "digest": digest,
+            "anchor_id": "forged",
+        }
+
+    log = AL.AuditLog(
+        path, _keypair(), anchor=forged_anchor, clock=lambda: 1700000000
+    )
+    with pytest.raises(AL.AuditAnchorError):
+        _append(log)
+    assert not path.exists() or path.read_bytes() == b""
+    assert log.head() == (0, AL.GENESIS_HASH)
+
+
+def test_audit_witness_wrapper_anchor_derives_public_key(tmp_path):
+    witness = _witness(tmp_path)
+
+    def wrapped(stream_id, sequence, digest):
+        return witness.anchor(stream_id, sequence, digest)
+
+    log = AL.AuditLog(
+        tmp_path / "audit.jsonl",
+        _keypair(),
+        anchor=wrapped,
+        clock=lambda: 1700000000,
+    )
+    _append(log)
+    assert witness.head("broker-audit")["sequence"] == 1
+
+
+def test_audit_explicit_anchor_public_verifies_witness_receipt(tmp_path):
+    witness = _witness(tmp_path)
+    log = AL.AuditLog(
+        tmp_path / "audit.jsonl",
+        _keypair(),
+        anchor=witness.anchor,
+        anchor_public=witness.public,
+        clock=lambda: 1700000000,
+    )
+    _append(log)
+    assert witness.head("broker-audit")["sequence"] == 1
+    wrong = AL.AuditLog(
+        tmp_path / "wrong.jsonl",
+        _keypair(),
+        anchor=witness.anchor,
+        anchor_public=_keypair().public,
+        clock=lambda: 1700000000,
+    )
+    with pytest.raises(AL.AuditAnchorError):
+        _append(wrong)
 
 
 def test_audit_tamper_and_truncation_are_detected(tmp_path):

@@ -10,12 +10,22 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Mapping
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
 import re
 import threading
 from typing import Any
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Windows
+    fcntl = None
+try:
+    import msvcrt
+except ImportError:  # pragma: no cover - POSIX
+    msvcrt = None
 
 from production_common import (
     HybridKeyPair,
@@ -52,6 +62,44 @@ def _require_hex64(value: Any, name: str) -> str:
     return value
 
 
+def _host_key(value: str) -> str:
+    return value.rstrip(".").casefold()
+
+
+@contextmanager
+def _file_lock(path: Path):
+    lock_path = path.with_name(path.name + ".lock")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    handle = open(lock_path, "a+b")
+    try:
+        try:
+            os.chmod(lock_path, 0o600)
+        except OSError:
+            pass
+        if fcntl is not None:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        elif msvcrt is not None:
+            handle.seek(0)
+            if handle.read(1) == b"":
+                handle.write(b"0")
+                handle.flush()
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+        try:
+            yield
+        finally:
+            try:
+                if fcntl is not None:
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+                elif msvcrt is not None:
+                    handle.seek(0)
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+            except OSError:
+                pass
+    finally:
+        handle.close()
+
+
 class Witness:
     """Durable monotonic head anchor signed by a separate witness key."""
 
@@ -70,7 +118,7 @@ class Witness:
             raise WitnessError("witness host must be a bounded token")
         if not isinstance(broker_host, str) or not _TOKEN_RE.match(broker_host):
             raise WitnessError("broker host must be a bounded token")
-        if host == broker_host:
+        if _host_key(host) == _host_key(broker_host):
             raise WitnessError("witness must be on a separate host from the broker")
         if not isinstance(key_id, str) or not _TOKEN_RE.match(key_id):
             raise WitnessError("witness key_id must be a bounded token")
@@ -140,7 +188,9 @@ class Witness:
         if not isinstance(stream_id, str) or not _TOKEN_RE.match(stream_id):
             raise WitnessError("stream_id must be a bounded token")
         with self._lock:
-            entry = self._state["streams"].get(stream_id)
+            with _file_lock(self._path):
+                self._state = self._load()
+                entry = self._state["streams"].get(stream_id)
             if entry is None:
                 return None
             return {
@@ -156,57 +206,59 @@ class Witness:
             raise WitnessError("sequence must be an integer >= 1")
         _require_hex64(digest, "digest")
         with self._lock:
-            streams = self._state["streams"]
-            current = streams.get(stream_id)
-            if current is None:
-                if sequence != 1:
-                    raise WitnessRollbackError("witness requires genesis sequence 1")
-                previous_digest = GENESIS_DIGEST
-            else:
-                current_sequence = current["sequence"]
-                if sequence < current_sequence:
-                    raise WitnessRollbackError("witness head rollback refused")
-                if sequence == current_sequence:
-                    if digest == current["digest"]:
-                        return copy.deepcopy(current["receipt"])
-                    raise WitnessConflictError("witness head conflict at sequence")
-                if sequence != current_sequence + 1:
-                    raise WitnessRollbackError("witness sequence gap refused")
-                previous_digest = current["digest"]
-            payload = {
-                "schema": WITNESS_SCHEMA,
-                "stream_id": stream_id,
-                "sequence": sequence,
-                "digest": digest,
-                "previous_digest": previous_digest,
-                "anchor_id": self._key_id,
-            }
-            statement = sign_payload(
-                self._keypair, payload, era=0
-            )
-            receipt = {
-                "schema": WITNESS_SCHEMA,
-                "stream_id": stream_id,
-                "sequence": sequence,
-                "digest": digest,
-                "previous_digest": previous_digest,
-                "anchor_id": self._key_id,
-                "statement": statement,
-            }
-            next_state = {
-                "schema": WITNESS_SCHEMA,
-                "streams": {
-                    **streams,
-                    stream_id: {
-                        "sequence": sequence,
-                        "digest": digest,
-                        "receipt": receipt,
+            with _file_lock(self._path):
+                self._state = self._load()
+                streams = self._state["streams"]
+                current = streams.get(stream_id)
+                if current is None:
+                    if sequence != 1:
+                        raise WitnessRollbackError("witness requires genesis sequence 1")
+                    previous_digest = GENESIS_DIGEST
+                else:
+                    current_sequence = current["sequence"]
+                    if sequence < current_sequence:
+                        raise WitnessRollbackError("witness head rollback refused")
+                    if sequence == current_sequence:
+                        if digest == current["digest"]:
+                            return copy.deepcopy(current["receipt"])
+                        raise WitnessConflictError("witness head conflict at sequence")
+                    if sequence != current_sequence + 1:
+                        raise WitnessRollbackError("witness sequence gap refused")
+                    previous_digest = current["digest"]
+                payload = {
+                    "schema": WITNESS_SCHEMA,
+                    "stream_id": stream_id,
+                    "sequence": sequence,
+                    "digest": digest,
+                    "previous_digest": previous_digest,
+                    "anchor_id": self._key_id,
+                }
+                statement = sign_payload(
+                    self._keypair, payload, era=0
+                )
+                receipt = {
+                    "schema": WITNESS_SCHEMA,
+                    "stream_id": stream_id,
+                    "sequence": sequence,
+                    "digest": digest,
+                    "previous_digest": previous_digest,
+                    "anchor_id": self._key_id,
+                    "statement": statement,
+                }
+                next_state = {
+                    "schema": WITNESS_SCHEMA,
+                    "streams": {
+                        **streams,
+                        stream_id: {
+                            "sequence": sequence,
+                            "digest": digest,
+                            "receipt": receipt,
+                        },
                     },
-                },
-            }
-            self._save(next_state)
-            self._state = next_state
-            return copy.deepcopy(receipt)
+                }
+                self._save(next_state)
+                self._state = next_state
+                return copy.deepcopy(receipt)
 
 
 def verify_receipt(receipt: Any, public: HybridPublicKey) -> bool:

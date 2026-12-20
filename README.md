@@ -53,16 +53,20 @@ tree at `C:/algo/bubble-v091/src` here).
    with hybrid-signed caller requests, per-caller operation/algorithm policy,
    persistent nonce and rate state, request body bounds, replay refusal, and a
    pinned-key client that checks response signatures and request binding.
-   `AuditLog` writes fsynced hybrid-signed hash-chained records and requires a
-   validated anchor receipt before `append` returns; an anchor failure rolls
-   the record back by truncation. Audit-and-anchor happens before authority is
-   returned. Signing is a software signer fixture, not an HSM claim.
+   `AuditLog` writes fsynced hybrid-signed hash-chained records (mode 0600),
+   authenticates the anchor receipt under the witness verification key, and
+   requires the validated receipt before `append` returns; unsigned echo
+   receipts, missing verification keys and anchor failures roll the record
+   back by truncation. Audit-and-anchor happens before authority is returned.
+   Signing is a software signer fixture, not an HSM claim.
 7. **Phase 3 separate-host witness** (`witness.py`) — a durable monotonic head
-   witness with its own key and store. It refuses same-host construction,
-   rollback, sequence gaps and same-sequence digest conflicts, returns
-   verifiable signed receipts and treats an identical retry as idempotent.
-   Host separation is enforced on declared host names; this is an in-process
-   reference seam, not remote attestation.
+   witness with its own key and store. It refuses same-host construction
+   (case-insensitive and trailing-dot host normalisation), rollback, sequence
+   gaps and same-sequence digest conflicts, reloads persisted head state under
+   a cross-process lock before every read or write so a stale instance cannot
+   overwrite a newer head, returns verifiable signed receipts and treats an
+   identical retry as idempotent. Host separation is enforced on declared host
+   names; this is an in-process reference seam, not remote attestation.
 8. **Phase 3 ceremony and rotation** (`ceremony.py`, `ceremony_worker.py`,
    `rotation.py`) — a short-lived ceremony request bound to signed distinct
    domain approvals, one-time certificate and nonce replay state; a separate
@@ -70,9 +74,10 @@ tree at `C:/algo/bubble-v091/src` here).
    `era_custody` and returns scoped era-key, seal or open results, refusing
    root-return actions and wrong root commitments. Rotation re-seals items in
    resumable persisted batches, verifies old/new plaintext equality before
-   finalize and retirement, enforces routine vetoes, and requires owner plus
-   quorum authorisation for revocations. Retirement is logical: old shares are
-   not physically destroyed.
+   finalize and retirement, enforces routine vetoes, and requires signed owner
+   authorisation plus threshold distinct signed quorum authorisations for
+   revocations; caller-supplied boolean approvals are refused. Retirement is
+   logical: old shares are not physically destroyed.
 
 ## Honest limits
 
@@ -115,8 +120,8 @@ bubble-production-check --profile examples/production-profile.json \
   --topology examples/production-topology.json --json
 ```
 
-Expected: 77 tests pass (1 skipped where `AF_UNIX` is unavailable, as on
-Windows); mutation check catches all 112 listed guards and restores every
+Expected: 83 tests pass (1 skipped where `AF_UNIX` is unavailable, as on
+Windows); mutation check catches all 121 listed guards and restores every
 source file with a matching SHA-256; wheel builds locally and exposes the
 `bubble-production-check` console script.
 

@@ -30,13 +30,17 @@ that use `broker_service.SoftwareSigner` keep the same class, re-exported from
 ## Broker behaviour
 
 - Signer type, algorithm, key reference, key identifier and public key are
-  checked and pinned when `BrokerEngine` is constructed. A post-construction
-  change to the adapter's identity, key reference or public key is refused with
-  `sign provider binding changed` before approval or signing.
-- A signing statement must verify under the pinned public key and its payload
-  must equal exactly `{"message_hex": <requested message hex>}`; a replayed,
-  wrong-key, malformed or differently bound statement is refused with
-  `sign provider returned invalid statement`.
+  checked and pinned when `BrokerEngine` is constructed. Identity and binding
+  comparisons use exact builtin types and field values, not adapter-controlled
+  equality overrides. A post-construction change to the adapter's identity, key
+  reference or public key is refused with `sign provider binding changed`
+  before approval or signing, and the binding is rechecked after `sign` before
+  authority is returned.
+- A signing statement must be an exact `dict` whose payload is an exact
+  `dict` containing only `message_hex`, and must verify under the pinned public
+  key with that payload equal to the requested message bytes. Replayed,
+  wrong-key, malformed, subclass-tampered or differently bound statements are
+  refused with `sign provider returned invalid statement`.
 - An unhealthy adapter or a health exception refuses `public_key` and `sign`
   with `sign provider unavailable`; the refusal is audited and `sign` is not
   called. A raising adapter `public` property is refused without an uncaught

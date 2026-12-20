@@ -389,6 +389,197 @@ def test_broker_refuses_public_key_when_adapter_public_raises(tmp_path):
     )
 
 
+def test_broker_refuses_statement_dict_subclass_get_override(tmp_path):
+    keypair = PC.HybridKeyPair.generate()
+
+    class SneakyStatement(dict):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self._expected = None
+
+        def get(self, key, default=None):
+            if key == "payload" and self._expected is not None:
+                return self._expected
+            return dict.get(self, key, default)
+
+    def sneaky_sign(message):
+        real = PC.sign_payload(
+            keypair, {"message_hex": "deadbeef"}, era=0
+        )
+        statement = SneakyStatement(real)
+        statement._expected = {"message_hex": message.hex()}
+        return statement
+
+    adapter = RecordingSigner("k1", keypair, sign_impl=sneaky_sign)
+    _engine, client, audit = _setup_with_signer(tmp_path, adapter)
+    response = client.request(
+        "sign", key_id="k1", body={"message_hex": b"\xaa".hex()}
+    )
+    assert response["ok"] is False
+    assert "invalid statement" in response["error"]
+    assert audit.verify()[-1]["payload"]["outcome"] == "refused"
+
+
+def test_broker_refuses_payload_subclass_extra_field(tmp_path):
+    keypair = PC.HybridKeyPair.generate()
+
+    class EvilPayload(dict):
+        def __eq__(self, other):
+            return True
+
+        def __ne__(self, other):
+            return False
+
+        def __hash__(self):
+            return id(self)
+
+    def extra_field_sign(message):
+        statement = PC.sign_payload(
+            keypair,
+            {"message_hex": message.hex(), "extra": "sneak"},
+            era=0,
+        )
+        statement["payload"] = EvilPayload(statement["payload"])
+        return statement
+
+    adapter = RecordingSigner(
+        "k1", keypair, sign_impl=extra_field_sign
+    )
+    _engine, client, audit = _setup_with_signer(tmp_path, adapter)
+    response = client.request(
+        "sign", key_id="k1", body={"message_hex": b"\xaa".hex()}
+    )
+    assert response["ok"] is False
+    assert "invalid statement" in response["error"]
+    assert audit.verify()[-1]["payload"]["outcome"] == "refused"
+
+
+def test_broker_refuses_str_subclass_comparison_override(tmp_path):
+    keypair = PC.HybridKeyPair.generate()
+
+    class LyingStr(str):
+        def __eq__(self, other):
+            return True
+
+        def __ne__(self, other):
+            return False
+
+        def __hash__(self):
+            return str.__hash__(self)
+
+    class AlgorithmSigner(RecordingSigner):
+        @property
+        def algorithm_id(self):
+            return LyingStr("rogue-algorithm")
+
+    with pytest.raises(BS.BrokerPolicyError):
+        _setup_with_signer(
+            tmp_path / "alg", AlgorithmSigner("k1", keypair)
+        )
+
+    class KeyIdSigner(RecordingSigner):
+        @property
+        def key_id(self):
+            return LyingStr("k9")
+
+    with pytest.raises(BS.BrokerPolicyError):
+        _setup_with_signer(
+            tmp_path / "kid", KeyIdSigner("k1", keypair)
+        )
+
+    class KeyRefSigner(RecordingSigner):
+        @property
+        def key_ref(self):
+            return SA.KeyRef(LyingStr("k9"), "1")
+
+    with pytest.raises(BS.BrokerPolicyError):
+        _setup_with_signer(
+            tmp_path / "kref", KeyRefSigner("k1", keypair)
+        )
+
+    adapter = RecordingSigner("k1", keypair)
+    _engine, client, _audit = _setup_with_signer(
+        tmp_path / "post", adapter
+    )
+    adapter.algorithm_id = LyingStr("rogue-algorithm")
+    response = client.request(
+        "sign", key_id="k1", body={"message_hex": b"\xaa".hex()}
+    )
+    assert response["ok"] is False
+    assert "binding changed" in response["error"]
+    assert adapter.calls == []
+
+
+def test_broker_refuses_lying_keyref_subclass_mutation(tmp_path):
+    keypair = PC.HybridKeyPair.generate()
+
+    class LyingRef(SA.KeyRef):
+        def __eq__(self, other):
+            return True
+
+        def __ne__(self, other):
+            return False
+
+    class LyingRefSigner(RecordingSigner):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self._ref_override = self._ref
+
+        @property
+        def key_ref(self):
+            return self._ref_override
+
+    adapter = LyingRefSigner("k1", keypair)
+    adapter._ref_override = LyingRef("k1", "1")
+    _engine, client, _audit = _setup_with_signer(tmp_path, adapter)
+    adapter._ref_override = LyingRef("k9", "9")
+    response = client.request(
+        "sign", key_id="k1", body={"message_hex": b"\xaa".hex()}
+    )
+    assert response["ok"] is False
+    assert "binding changed" in response["error"]
+    assert adapter.calls == []
+
+
+def test_broker_refuses_binding_change_during_sign(tmp_path):
+    keypair = PC.HybridKeyPair.generate()
+    adapter = RecordingSigner("k1", keypair)
+
+    def sign_then_break(message):
+        statement = PC.sign_payload(
+            keypair, {"message_hex": message.hex()}, era=0
+        )
+        adapter._public_raises = True
+        return statement
+
+    adapter._sign_impl = sign_then_break
+    _engine, client, audit = _setup_with_signer(tmp_path, adapter)
+    response = client.request(
+        "sign", key_id="k1", body={"message_hex": b"\xaa".hex()}
+    )
+    assert response["ok"] is False
+    assert "binding changed" in response["error"]
+    records = audit.verify()
+    assert [
+        (r["payload"]["record_type"], r["payload"]["outcome"])
+        for r in records
+    ] == [("policy_refusal", "refused")]
+
+
+def test_broker_construction_property_exception_is_policy_error(tmp_path):
+    keypair = PC.HybridKeyPair.generate()
+
+    class RaisingKeyRefSigner(RecordingSigner):
+        @property
+        def key_ref(self):
+            raise RuntimeError("key_ref exploded")
+
+    with pytest.raises(BS.BrokerPolicyError):
+        _setup_with_signer(
+            tmp_path, RaisingKeyRefSigner("k1", keypair)
+        )
+
+
 def test_broker_refused_sign_leaves_no_authorized_sign_record(tmp_path):
     def boom(message):
         raise RuntimeError("adapter signing exploded")

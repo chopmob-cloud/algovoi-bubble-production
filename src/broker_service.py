@@ -283,35 +283,61 @@ class BrokerEngine:
             callers_map[caller.caller_id] = caller
         signers_map = dict(signers or {})
         signer_bindings: dict[
-            str, tuple[KeyRef, str, HybridPublicKey | None]
+            str, tuple[str, str, str, HybridPublicKey | None]
         ] = {}
         for key_id, signer in signers_map.items():
-            if not isinstance(key_id, str) or not _TOKEN_RE.match(key_id):
+            if type(key_id) is not str or not _TOKEN_RE.match(key_id):
                 raise BrokerPolicyError("signer key_id is invalid")
             if not isinstance(signer, SignerProvider):
                 raise BrokerPolicyError("signer must implement SignerProvider")
-            if signer.algorithm_id != SIGN_ALGORITHM:
+            try:
+                algorithm_id = signer.algorithm_id
+            except Exception as exc:
+                raise BrokerPolicyError(
+                    "signer algorithm is not supported"
+                ) from exc
+            if (
+                type(algorithm_id) is not str
+                or algorithm_id != SIGN_ALGORITHM
+            ):
                 raise BrokerPolicyError("signer algorithm is not supported")
-            key_ref = signer.key_ref
+            try:
+                key_ref = signer.key_ref
+            except Exception as exc:
+                raise BrokerPolicyError(
+                    "signer key reference is invalid"
+                ) from exc
             if not isinstance(key_ref, KeyRef):
                 raise BrokerPolicyError("signer key reference is invalid")
-            if key_ref.key_id != key_id:
+            key_ref_key_id = key_ref.key_id
+            key_ref_version = key_ref.version
+            if (
+                type(key_ref_key_id) is not str
+                or type(key_ref_version) is not str
+            ):
+                raise BrokerPolicyError("signer key reference is invalid")
+            if key_ref_key_id != key_id:
                 raise BrokerPolicyError(
                     "signer key reference key_id does not match"
                 )
-            if signer.key_id != key_id:
+            try:
+                live_key_id = signer.key_id
+            except Exception as exc:
+                raise BrokerPolicyError(
+                    "signer must match its key_id"
+                ) from exc
+            if type(live_key_id) is not str or live_key_id != key_id:
                 raise BrokerPolicyError("signer must match its key_id")
             try:
                 signer_public = signer.public
             except Exception:
                 signer_public = None
-            if signer_public is not None and not isinstance(
-                signer_public, HybridPublicKey
-            ):
+            if signer_public is not None and type(signer_public) is not HybridPublicKey:
                 raise BrokerPolicyError("signer public key is invalid")
             signer_bindings[key_id] = (
-                key_ref,
-                signer.algorithm_id,
+                key_id,
+                key_ref_version,
+                algorithm_id,
                 signer_public,
             )
         self._broker_keypair = broker_keypair
@@ -342,22 +368,39 @@ class BrokerEngine:
         binding = self._signer_bindings.get(key_id)
         if binding is None:
             return False
-        key_ref, algorithm_id, public = binding
+        pinned_key_id, pinned_version, algorithm_id, public = binding
         if public is None:
             return False
         try:
+            live_algorithm = signer.algorithm_id
+            live_key_id = signer.key_id
+            live_ref = signer.key_ref
+            live_public = signer.public
+            if type(live_algorithm) is not str or live_algorithm != algorithm_id:
+                return False
+            if type(live_key_id) is not str or live_key_id != pinned_key_id:
+                return False
+            live_ref_key_id = live_ref.key_id
+            live_ref_version = live_ref.version
+            if (
+                type(live_ref_key_id) is not str
+                or type(live_ref_version) is not str
+                or live_ref_key_id != pinned_key_id
+                or live_ref_version != pinned_version
+            ):
+                return False
+            if type(live_public) is not HybridPublicKey:
+                return False
             return (
-                signer.key_id == key_id
-                and signer.key_ref == key_ref
-                and signer.algorithm_id == algorithm_id
-                and signer.public == public
+                live_public.classical == public.classical
+                and live_public.pqc == public.pqc
             )
         except Exception:
             return False
 
     def _signer_public_for(self, key_id: str) -> HybridPublicKey | None:
         binding = self._signer_bindings.get(key_id)
-        return binding[2] if binding is not None else None
+        return binding[3] if binding is not None else None
 
     def _statement_binds_message(
         self,
@@ -365,14 +408,23 @@ class BrokerEngine:
         public: HybridPublicKey | None,
         message: bytes,
     ) -> bool:
-        if public is None or not verify_signed_statement(
+        if public is None or type(public) is not HybridPublicKey:
+            return False
+        if type(statement) is not dict:
+            return False
+        if not verify_signed_statement(
             statement, public, expected_era=0
         ):
             return False
-        return (
-            isinstance(statement, dict)
-            and statement.get("payload") == {"message_hex": message.hex()}
-        )
+        payload = statement.get("payload")
+        if type(payload) is not dict or len(payload) != 1:
+            return False
+        key, value = next(iter(payload.items()))
+        if type(key) is not str or key != "message_hex":
+            return False
+        if type(value) is not str:
+            return False
+        return value == message.hex()
 
     def _signer_healthy(self, signer: SignerProvider) -> bool:
         try:
@@ -602,6 +654,12 @@ class BrokerEngine:
             except Exception:
                 return self._refuse(
                     "sign provider failed",
+                    message_digest=message_digest,
+                    **base,
+                )
+            if not self._signer_binding_current(key_id, signer):
+                return self._refuse(
+                    "sign provider binding changed",
                     message_digest=message_digest,
                     **base,
                 )

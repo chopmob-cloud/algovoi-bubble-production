@@ -21,4 +21,5 @@ py-modules = [
     "amphibious_quorum",
     "surfacing",
     "production_profile",
+    "era_production_flow",
 ]

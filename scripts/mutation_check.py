@@ -459,6 +459,34 @@ MUTATIONS.extend(
 )
 
 
+def _flow_mut(mutant_id: str, old: str, new: str, test: str) -> dict[str, str]:
+    return {
+        "id": mutant_id,
+        "file": "src/era_production_flow.py",
+        "old": old,
+        "new": new,
+        "test": "tests/test_era_production_flow.py::" + test,
+    }
+
+
+MUTATIONS.extend(
+    [
+        _flow_mut(
+            "flow-skip-profile-gate",
+            "    if not profile_report.ok:",
+            "    if False:",
+            "test_era_flow_refuses_unready_profile_and_asserts_report",
+        ),
+        _flow_mut(
+            "flow-skip-phase-floor",
+            "    if parsed.threshold.k < 2 or parsed.threshold.n < 2:",
+            "    if False:",
+            "test_era_flow_refuses_single_share_phase_model",
+        ),
+    ]
+)
+
+
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 

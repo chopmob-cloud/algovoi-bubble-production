@@ -38,6 +38,14 @@ tree at `C:/algo/bubble-v091/src` here).
    world bits, private key files inside the project tree, and diagnostic-only
    profiles. `bubble-production-check` returns JSON and exit 0 only when every
    check passes.
+5. **Complete ERA production flow** (`era_production_flow.py`) — wires the
+   production overlays through frozen Bubble ERA primitives end to end:
+   profile gate, 3-of-n root split, custodians and anchored surfacing,
+   amphibious quorum, `era_custody` reconstruction and seal/open, `era_kdf`
+   field binding, germline-approved rotation, new split and re-seal, old/new
+   root separation, and ERA store shred refusal with the disclosed
+   shares-rederive limit. The flow returns a named check report and
+   `assert_era_flow` fails closed on any false check.
 
 ## Honest limits
 
@@ -76,7 +84,7 @@ bubble-production-check --profile examples/production-profile.json \
   --topology examples/production-topology.json --json
 ```
 
-Expected: 41 tests pass; mutation check catches all listed guards and restores
+Expected: 45 tests pass; mutation check catches all listed guards and restores
 every source file with a matching SHA-256; wheel builds locally and exposes the
 `bubble-production-check` console script.
 

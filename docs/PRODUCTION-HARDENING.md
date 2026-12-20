@@ -35,6 +35,7 @@ the ERA KDF, seal format, I9 destruction path, tag or release assets.
 | Amphibious quorum, foam margin | `amphibious_quorum.py` | local prototype, tested |
 | Surfacing records and burst receipts | `surfacing.py` | local prototype, tested |
 | Production profile and `bubble-production-check` | `production_profile.py` | local prototype, tested |
+| Complete ERA production flow and report | `era_production_flow.py` | local prototype, tested |
 | Out-of-process broker, ceremony worker, rotation re-seal, witness | not built | planned Phases 2 and 3 |
 
 ## Threat model summary

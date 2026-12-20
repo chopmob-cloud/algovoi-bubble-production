@@ -63,6 +63,32 @@ The profile checks declarations. It does not itself perform network probes or
 inspect live filesystem modes, and it does not authenticate the declared
 topology. Those are Phase 2/3/4 controls.
 
+## Complete ERA flow (Phase 1 integration)
+
+`era_production_flow.py` wires the production overlays through the frozen ERA
+primitives:
+
+- Production profile gate before any root or share work.
+- Root split via frozen `era_custody.split_root`, reconstruction checks and
+  tamper/below-threshold refusals.
+- `era_custody.RootCustody.key_at` and `era_kdf.derive_era_key` compared with
+  `bubble_life.key_at` and `SomaState.era_key`; every KDF field is varied to
+  show it is bound.
+- Seal and open through `era_custody.seal_with_shares` /
+  `open_with_shares`, wrong era/habitat and cross-root refusals.
+- Amphibious quorum (water and air, distinct domains) for the action and the
+  rotation; anchored surfacing for every custodian; missing surfacing only
+  quarantines and raises a rotation alarm.
+- Germline-approved rotation to a new root and era, new split and re-seal,
+  old/new cross-open refusals, and the disclosed old-ciphertext limit.
+- Frozen epoch store seal verification and shred refusal, with the disclosed
+  limitation that shares still rederive the key.
+
+The flow is a local integration and test harness. It does not add a broker
+service, external witness, or destructive key erasure. Its report exposes
+every named check so a red-team probe can exercise the complete path rather
+than only isolated modules.
+
 ## What is explicitly rejected or deferred
 
 - Changing HKDF salt/info or era derivation on an attack event; destroying shares

@@ -19,6 +19,7 @@ bubble-production-check = "production_profile:main"
 package-dir = {"" = "src"}
 py-modules = [
     "production_common",
+    "signer_adapter",
     "germline_soma",
     "amphibious_quorum",
     "surfacing",

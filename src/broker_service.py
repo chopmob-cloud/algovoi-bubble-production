@@ -34,10 +34,16 @@ from production_common import (
     sign_payload,
     verify_signed_statement,
 )
+from signer_adapter import (
+    KeyRef,
+    SignerProvider,
+    SoftwareSigner,
+    SIGNER_ALGORITHM,
+)
 
 PROTOCOL = "bubble-production-broker-v1"
 BROKER_VERSION = "0.1.0"
-SIGN_ALGORITHM = "bubble-production-hybrid-v1"
+SIGN_ALGORITHM = SIGNER_ALGORITHM
 OPERATIONS = frozenset({"health", "public_key", "sign", "ceremony"})
 MAX_REQUEST_BYTES = 65536
 MAX_BODY_BYTES = 32768
@@ -136,29 +142,6 @@ class CallerPolicy:
         for operation in self.operations:
             if operation not in OPERATIONS:
                 raise BrokerPolicyError(f"unsupported caller operation: {operation}")
-
-
-class SoftwareSigner:
-    """Software signing-provider fixture; not a production HSM or custody claim."""
-
-    def __init__(self, key_id: str, keypair: HybridKeyPair) -> None:
-        _require_token(key_id, "key_id")
-        if not isinstance(keypair, HybridKeyPair):
-            raise BrokerPolicyError("signer keypair must be a HybridKeyPair")
-        self.key_id = key_id
-        self._keypair = keypair
-
-    @property
-    def public(self) -> HybridPublicKey:
-        return self._keypair.public
-
-    def __repr__(self) -> str:
-        return "SoftwareSigner(<private key hidden>)"
-
-    def sign(self, message: bytes) -> dict[str, Any]:
-        if not isinstance(message, bytes) or not message:
-            raise BrokerPolicyError("message must be non-empty bytes")
-        return sign_payload(self._keypair, {"message_hex": message.hex()}, era=0)
 
 
 class BrokerState:
@@ -267,7 +250,7 @@ class BrokerEngine:
         *,
         audit: AuditLog,
         state_path: str | os.PathLike[str],
-        signers: Mapping[str, SoftwareSigner] | None = None,
+        signers: Mapping[str, SignerProvider] | None = None,
         ceremony_handler: Callable[[str, dict[str, Any]], dict[str, Any]] | None = None,
         rate_limit: int = DEFAULT_RATE_LIMIT,
         rate_window: int = DEFAULT_RATE_WINDOW,
@@ -302,7 +285,13 @@ class BrokerEngine:
         for key_id, signer in signers_map.items():
             if not isinstance(key_id, str) or not _TOKEN_RE.match(key_id):
                 raise BrokerPolicyError("signer key_id is invalid")
-            if not isinstance(signer, SoftwareSigner) or signer.key_id != key_id:
+            if not isinstance(signer, SignerProvider):
+                raise BrokerPolicyError("signer must implement SignerProvider")
+            if signer.algorithm_id != SIGN_ALGORITHM:
+                raise BrokerPolicyError("signer algorithm is not supported")
+            if not isinstance(signer.key_ref, KeyRef):
+                raise BrokerPolicyError("signer key reference is invalid")
+            if signer.key_id != key_id:
                 raise BrokerPolicyError("signer must match its key_id")
         self._broker_keypair = broker_keypair
         self._public = broker_keypair.public
@@ -324,6 +313,12 @@ class BrokerEngine:
     @property
     def fingerprint(self) -> str:
         return key_fingerprint(self._public)
+
+    def _signer_healthy(self, signer: SignerProvider) -> bool:
+        try:
+            return signer.health() is True
+        except Exception:
+            return False
 
     def _response(
         self,
@@ -452,7 +447,7 @@ class BrokerEngine:
         body_digest = hashlib.sha256(body_bytes).hexdigest()
         if not hmac.compare_digest(payload.get("body_digest", ""), body_digest):
             return self._refuse("body digest mismatch", **base)
-        signer: SoftwareSigner | None = None
+        signer: SignerProvider | None = None
         message: bytes | None = None
         message_digest = ""
         if operation == "public_key":
@@ -491,6 +486,9 @@ class BrokerEngine:
         )
         if state_error:
             return self._refuse(state_error, **base)
+
+        if signer is not None and not self._signer_healthy(signer):
+            return self._refuse("sign provider unavailable", **base)
 
         if operation == "health":
             self._audit.append(
@@ -545,9 +543,17 @@ class BrokerEngine:
             )
             try:
                 statement = signer.sign(message)
-            except Exception as exc:
+            except Exception:
                 return self._refuse(
                     "sign provider failed",
+                    message_digest=message_digest,
+                    **base,
+                )
+            if not verify_signed_statement(
+                statement, signer.public, expected_era=0
+            ):
+                return self._refuse(
+                    "sign provider returned invalid statement",
                     message_digest=message_digest,
                     **base,
                 )

@@ -78,6 +78,11 @@ tree at `C:/algo/bubble-v091/src` here).
    authorisation plus threshold distinct signed quorum authorisations for
    revocations; caller-supplied boolean approvals are refused. Retirement is
    logical: old shares are not physically destroyed.
+9. **Signer adapter contract** (`signer_adapter.py`) — a minimal
+   `SignerProvider` boundary with an opaque `KeyRef`, strict health check and
+   statement verification in the broker. The reference `SoftwareSigner` stays
+   a fixture; KMS and PKCS#11 adapters remain future work. See
+   `docs/ADAPTERS.md`.
 
 ## Honest limits
 

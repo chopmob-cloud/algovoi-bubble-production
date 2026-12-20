@@ -1,0 +1,39 @@
+[Unit]
+Description=AlgoVoi Bubble witness TLS service (operationally separate reference)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=bubble-witness
+Group=bubble-witness
+EnvironmentFile=/etc/bubble-witness/witness.env
+WorkingDirectory=/opt/bubble-witness
+StateDirectory=bubble-witness
+StateDirectoryMode=0700
+RuntimeDirectory=bubble-witness
+RuntimeDirectoryMode=0700
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictAddressFamilies=AF_INET AF_INET6
+CapabilityBoundingSet=
+AmbientCapabilities=
+ReadWritePaths=/var/lib/bubble-witness
+# Replace with the operator entrypoint that constructs Witness and starts
+# witness_service.WitnessTLSServer from /etc/bubble-witness/witness.env.
+ExecStart=/opt/bubble-witness/run_witness.py
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

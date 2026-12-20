@@ -55,8 +55,7 @@ that use `broker_service.SoftwareSigner` keep the same class, re-exported from
 
 - KMS adapter and provider capability check for Ed25519 plus ML-DSA-65.
 - PKCS#11 or SoftHSM adapter.
-- Remote witness client and separately operated witness service.
 
-Those are the remaining signer-adapter and witness deliverables. The TLS 1.3
-mutual-authentication broker transport is built and documented in
-`TRANSPORT-TLS.md`.
+The remote witness client and separately operated TLS witness service are built
+and documented in `WITNESS-TRANSPORT.md`. The TLS 1.3 mutual-authentication
+broker transport is built and documented in `TRANSPORT-TLS.md`.

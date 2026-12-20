@@ -35,9 +35,15 @@ the ERA KDF, seal format, I9 destruction path, tag or release assets.
    anchor failure before `append` returns. `witness.py` provides a durable
    monotonic separate-host head anchor with its own key, refusing rollback,
    gaps and equivocation, with case-normalised host separation and a
-   cross-process lock plus reload before writes. Host separation is declared,
-   not remote attestation; the broker signs no response if audit anchoring
-   fails.
+   cross-process lock plus reload before writes. `witness_client.py` and
+   `witness_service.py` wrap that store in a TLS 1.3 mutual-authentication
+   channel: pinned witness public key, allowlisted client Common Name matched
+   to the request caller id, total deadlines, bounded framing, serialised
+   witness calls and local receipt verification with stream/sequence/digest
+   binding. The client returns no receipt on failure. Host separation is
+   declared, not remote attestation; the service retains only the latest head
+   per stream and exposes no history; the broker signs no response if audit
+   anchoring fails.
 5. Revocation by rotation (Phase 3). `rotation.py` re-seals active items in
    resumable persisted batches, verifies old/new plaintext equality before
    finalize and retirement, enforces routine vetoes and requires signed owner
@@ -59,7 +65,7 @@ the ERA KDF, seal format, I9 destruction path, tag or release assets.
 | Complete ERA production flow and report | `era_production_flow.py` | local prototype, tested |
 | Signed hash-chained audit log and anchor rollback | `audit_log.py` | Phase 2 prototype, tested |
 | Broker engine, Unix/TLS transport and pinned client | `broker_service.py`, `broker_client.py`, `transport_tls.py` | Phase 2/M2 prototype, tested |
-| Separate-host witness anchor reference | `witness.py` | Phase 3 prototype, tested |
+| Separate-host witness anchor and remote TLS service | `witness.py`, `witness_client.py`, `witness_service.py` | Phase 3/M2 prototype, tested |
 | Ceremony coordinator and isolated worker | `ceremony.py`, `ceremony_worker.py` | Phase 3 prototype, tested |
 | Resumable rotation re-seal and verify-before-retire | `rotation.py` | Phase 3 prototype, tested |
 
@@ -70,8 +76,8 @@ the ERA KDF, seal format, I9 destruction path, tag or release assets.
 | Soma root / era keys | Host compromise, debugger, root, swap or core dump | Separate 32-byte soma root; governance key cannot derive it; threshold quorum overlay | No hard non-exportability; root exists in RAM when used; old ciphertext remains old-root readable |
 | Governance key | Theft or coercion of one key | Single in-memory hybrid Ed25519 + ML-DSA-65 key; rotation approval binds old/new commitments | No threshold governance ceremony yet; callers must pin veto action and era |
 | Custody domain independence | One key registered twice, alias coalescing, co-location | Duplicate public-key refusal; alias folding; host/envelope/unlock limits; topology checks; ceremony requires k distinct signed domain approvals | Topology is a declaration until domain approval keys are operated on separate custody domains |
-| Broker authority | Substitute broker, replay, unauthorised caller, broker holding shares | Signed caller requests with operation/algorithm allowlist, persistent nonce/rate state, request body bounds, pinned broker fingerprint, signed response bound to request digest, audit before authority; TLS 1.3 mTLS transport enforces CA, EKU, expiry, name/SAN and caller CN binding with tickets disabled | Software signer is a fixture; TLS revocation (CRL/OCSP), KMS/PKCS#11 adapters and remote witness service remain deployment or milestone work |
-| Audit and witness evidence | Rollback, truncation, equivocation, audit suppression | Fsynced signed hash-chained audit log at mode 0600 with signature-authenticated anchor receipts and truncation rollback on failure; monotonic separate-host witness with own key refusing rollback, gaps and conflicts, with case-normalised host separation and locked reload before writes | Host separation is declared on host names; witness is an in-process reference, not remote attestation |
+| Broker authority | Substitute broker, replay, unauthorised caller, broker holding shares | Signed caller requests with operation/algorithm allowlist, persistent nonce/rate state, request body bounds, pinned broker fingerprint, signed response bound to request digest, audit before authority; TLS 1.3 mTLS transport enforces CA, EKU, expiry, name/SAN and caller CN binding with tickets disabled | Software signer is a fixture; TLS revocation (CRL/OCSP) and KMS/PKCS#11 adapters remain deployment or milestone work |
+| Audit and witness evidence | Rollback, truncation, equivocation, audit suppression | Fsynced signed hash-chained audit log at mode 0600 with signature-authenticated anchor receipts and truncation rollback on failure; monotonic separate-host witness with own key refusing rollback, gaps and conflicts, with case-normalised host separation and locked reload before writes; remote witness TLS service with allowlist, total deadlines, bounded framing and pinned-key receipt verification | Host separation is declared on host names; witness is operationally separate in packaging, not remotely attested; latest head per stream only, no history |
 | Private key files | Group/world-readable file or key checked into project tree | Profile refuses non-owner-only private modes and paths under the project root | Filesystem state is not probed by the offline validator; deployment preflight must compare it |
 | Old root after rotation | Old root or unsealed ciphertext retained | Resumable re-seal, verify-before-retire, veto and signed owner plus threshold quorum revocation authorisation; old-root retirement is logical only | Old shares are not physically destroyed; old ciphertext remains old-root readable until re-sealed and old shares are destroyed independently |
 | Destruction | Broker or witness outage, coerced veto | I9 remains unchanged and independent; overlays never destroy shares | Missing surfacing only quarantines and raises a rotation alarm |
@@ -87,8 +93,9 @@ driven approvers; this is same-author internal work, not an independent audit.
 
 1. Phase 2 and Phase 3 controls are implemented as local prototypes with tests
    and mutation coverage.
-2. Milestone 2 continuation: remote witness client and separately operated
-   witness service, and transport revocation checking before production use.
+2. Milestone 2 continuation: transport revocation checking (CRL/OCSP) before
+   production use; the remote witness client and TLS witness service are built
+   with latest-head semantics only.
 3. Phase 4: Linux reference deployment, production signer integration (KMS
    then PKCS#11/SoftHSM), runbooks, backup and restore drills, SBOM, signed
    reproducible build.

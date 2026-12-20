@@ -90,6 +90,16 @@ tree at `C:/algo/bubble-v091/src` here).
     deadlines, bounded request/response framing, serialised engine calls and
     owner-only private key files on POSIX. See `docs/TRANSPORT-TLS.md`;
     CRL/OCSP revocation is not yet implemented.
+11. **Remote witness client and TLS service** (`witness_client.py`,
+    `witness_service.py`) — a TLS 1.3 mutual-authentication witness channel
+    that wraps the durable `Witness` store, pins the witness public key,
+    authenticates client Common Name against an allowlist and the request
+    caller id, enforces total deadlines and bounded framing, and verifies
+    every receipt and its stream/sequence/digest binding before returning it.
+    It exposes `anchor` and `checkpoint` only; the witness retains the latest
+    head per stream and does not offer history. See
+    `docs/WITNESS-TRANSPORT.md`, `docs/WITNESS-AUTHORITY.md` and
+    `docs/RETENTION.md`.
 
 ## Honest limits
 
@@ -103,8 +113,12 @@ tree at `C:/algo/bubble-v091/src` here).
 - Phase and domain identities are registered metadata, not remote attestation.
   A missing surfacing record proves only that nothing was submitted.
 - The witness and audit anchor are reference implementations on declared host
-  names. A production deployment must operate the witness on an independently
-  controlled host and key and supply a real external anchor transport.
+  names. The remote witness service adds a TLS 1.3 mutual-authentication
+  channel and pinned-key receipt verification, but the systemd unit is a
+  packaging template without a process wrapper yet; a production deployment
+  must operate the witness on a separately controlled host, account and key.
+  It is "operationally separate", not independent or remotely attested, and it
+  retains only the latest receipt per stream, not a history.
 - The production profile validates declarations. Reachability booleans,
   topology, provider kind and file modes are not live probes; deployment
   preflight must observe them. The broker Unix transport requires `AF_UNIX`
@@ -133,14 +147,17 @@ bubble-production-check --profile examples/production-profile.json \
   --topology examples/production-topology.json --json
 ```
 
-Expected on Windows: 143 tests pass with 2 skipped (`AF_UNIX` unavailable and
+Expected on Windows: 168 tests pass with 2 skipped (`AF_UNIX` unavailable and
 the POSIX-only private key mode test); the Linux clean-room gate runs both
-skipped paths. The mutation check catches all 161 listed guards and restores
+skipped paths. The mutation check catches all 184 listed guards and restores
 every source file with a matching SHA-256; the wheel builds locally and
 exposes the `bubble-production-check` console script.
 
 Docs: [production hardening overview](docs/PRODUCTION-HARDENING.md),
 [threat model](docs/PRODUCTION-THREAT-MODEL.md),
 [TLS transport](docs/TRANSPORT-TLS.md),
+[witness transport](docs/WITNESS-TRANSPORT.md),
+[witness authority](docs/WITNESS-AUTHORITY.md),
+[retention](docs/RETENTION.md),
 [non-claims](docs/PRODUCTION-NON-CLAIMS.md),
 [runbook skeleton](docs/OPERATIONS-RUNBOOK.md).

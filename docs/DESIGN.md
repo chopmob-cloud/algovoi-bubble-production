@@ -98,8 +98,9 @@ topology. Those are Phase 2/3/4 controls.
   the signed requests and pinned broker response checks still apply.
 
 This is a software signing fixture and local Unix/TLS transports, not an HSM or
-a complete production deployment. CRL/OCSP revocation, remote witness and the
-KMS/PKCS#11 signer adapters remain open. The profile's broker declarations
+a complete production deployment. CRL/OCSP revocation and the KMS/PKCS#11
+signer adapters remain open; the remote witness channel is built in
+`witness_client.py` and `witness_service.py`. The profile's broker declarations
 still require a production deployment to operate the broker and signer outside
 custodian hosts.
 
@@ -113,7 +114,12 @@ custodian hosts.
   read or write so stale instances cannot overwrite a newer head, treats an
   identical retry as idempotent and signs a receipt verifiable with the witness
   public key. Host separation is on declared host names and is not remote
-  attestation.
+  attestation. `witness_client.py` and `witness_service.py` expose that store
+  over a TLS 1.3 mutual-authentication channel with an allowlisted caller
+  Common Name, total deadlines, bounded framing, serialised witness calls and
+  local receipt verification binding stream, sequence and digest. The service
+  exposes `anchor` and `checkpoint` only; it retains the latest head per
+  stream and claims no history.
 - `ceremony.py` validates a short-lived request bound to the ceremony policy
   (allowed action, target era, topology, root commitment, certificate id,
   nonce and timestamp), verifies at least `k` distinct registered domain
@@ -172,9 +178,9 @@ probe can exercise the complete path rather than only isolated modules.
 - Automatic destruction from an observed contradiction (the "cavitation"
   proposal) is not implemented: a bug could burn an era and it conflicts with
   destruction-by-quorum semantics.
-- Running the witness as a truly independent service on separately operated
-  hardware, threshold custody of the germline key, CRL/OCSP transport
-  revocation and a production signer integration are deployment work; the
-  in-process witness, single in-memory key pairs, Unix/TLS reference
-  transports and software signer here are reference seams, not production
-  assurance.
+- Running the witness as an independently operated third-party service,
+  threshold custody of the germline key, CRL/OCSP transport revocation and a
+  production signer integration are deployment work; the TLS witness service is
+  operationally separate packaging, the in-process witness, single in-memory
+  key pairs, Unix/TLS reference transports and software signer here are
+  reference seams, not production assurance.

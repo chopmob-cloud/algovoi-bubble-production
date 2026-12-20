@@ -19,7 +19,10 @@ summary derived from it.
   action path lifts the Stage 4 boundary.
 - Not a claim that declared reachability, topology, file modes or independent
   hosts are remotely attested. Phase 1 validates declarations; the broker,
-  ceremony worker, rotation re-seal and external witness are follow-on work.
+  ceremony worker, rotation re-seal and TLS witness service are follow-on
+  reference work. The witness service is operationally separate packaging, not
+  a third-party independent service, and keeps only the latest head per
+  stream, not history.
 
 Corresponding design requirements:
 

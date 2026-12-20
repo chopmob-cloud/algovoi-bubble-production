@@ -21,6 +21,8 @@ py-modules = [
     "production_common",
     "signer_adapter",
     "transport_tls",
+    "witness_client",
+    "witness_service",
     "germline_soma",
     "amphibious_quorum",
     "surfacing",

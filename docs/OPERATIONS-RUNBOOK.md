@@ -42,9 +42,13 @@ production-ready; it is not evidence that they have been drilled.
 - Keep `AuditLog` anchored before returning authority; if anchoring fails, stop
   privileged operations and reconcile the audit log head with the witness.
   Supply the witness verification key (`anchor_public`) or use the bound
-  witness anchor; unsigned echo anchor callables are refused. Confirm
-  `audit.jsonl` is mode 0600 and the witness store is on a separate declared
-  host.
+  witness anchor; unsigned echo anchor callables are refused. For a remote
+  witness, use `WitnessClient` with the pinned witness public key and a client
+  certificate whose exactly one Common Name is in the service allowlist and
+  matches the configured `caller_id`; the service exposes `anchor` and
+  `checkpoint` only and retains the latest head per stream. Confirm
+  `audit.jsonl` is mode 0600 and the witness store is on a separately operated
+  host and account, not the broker host.
 - For revocation, collect a hybrid-signed owner authorisation and at least the
   configured threshold of distinct signed quorum authorisations bound to the
   revocation action; do not pass boolean approval flags. A routine veto cannot

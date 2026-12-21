@@ -8,13 +8,14 @@ import audit_log as AL
 import broker_client as BC
 import broker_service as BS
 import production_common as PC
+import production_metrics as PM
 import witness as W
 
 
 NOW = 1700000000
 
 
-def _engine(tmp_path):
+def _engine(tmp_path, metrics=None):
     broker_key = PC.HybridKeyPair.generate()
     caller_key = PC.HybridKeyPair.generate()
     signer = BS.SoftwareSigner("k1", PC.HybridKeyPair.generate())
@@ -37,8 +38,18 @@ def _engine(tmp_path):
         state_path=tmp_path / "state.json",
         signers={"k1": signer},
         clock=lambda: NOW,
+        metrics=metrics,
     )
     return engine, broker_key, caller_key, signer
+
+
+def test_broker_refusal_increments_metrics(tmp_path):
+    metrics = PM.ProductionMetrics()
+    engine, _, _, _ = _engine(tmp_path, metrics)
+    response = engine.handle_request("not-an-object")
+    assert isinstance(response, dict)
+    rendered = metrics.render_prometheus()
+    assert 'broker_refusals_total{reason="bad_policy"} 1' in rendered
 
 
 def test_client_refuses_wrong_pinned_broker_key_and_bad_response_signature(tmp_path):

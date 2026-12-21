@@ -18,5 +18,12 @@ keys or provider credentials. A lost scrape target, missing alert route or
 disabled rule is an incident. The exporter must be bound to a management
 interface or Unix socket and must not be exposed on the witness/public port.
 
-Stage 4 still requires wiring these counters into the broker/witness runtime,
-an operator bootstrap, a live scrape check and drill evidence.
+Wired in the reference runtime so far: broker refusals and rate-limit hits
+(`BrokerEngine`), witness conflicts/rollbacks (`Witness`), audit anchor failures
+and chain verification failures (`AuditLog`). The broker and witness launchers
+start the optional read-only exporter on `BUBBLE_BROKER_METRICS_HOST/PORT` and
+`BUBBLE_WITNESS_METRICS_HOST/PORT` and stop it on listener shutdown.
+
+Stage 4 still requires wiring `ceremony_latency_seconds`, `audit_backlog_records`
+and `clock_skew_seconds`, an operator bootstrap, a live scrape check and drill
+evidence.

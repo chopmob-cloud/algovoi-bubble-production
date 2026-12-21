@@ -80,6 +80,43 @@ def test_run_executes_one_request_and_writes_snapshot(tmp_path, monkeypatch):
     assert "ceremony_latency_seconds 0.5" in snapshot.read_text(encoding="utf-8")
 
 
+def test_destination_failures_are_refused_before_execution(tmp_path, monkeypatch):
+    called = []
+
+    class FakeCoordinator:
+        def execute(self, request, approvals, *, operation):
+            called.append(True)
+            return {"era_key": "00"}
+
+    monkeypatch.setattr(
+        CL, "build", lambda policy, state: (FakeCoordinator(), PM.ProductionMetrics())
+    )
+    request = _write(tmp_path / "request.json", {})
+    approvals = _write(tmp_path / "approvals.json", {"approvals": []})
+    operation = _write(tmp_path / "operation.json", {})
+    existing = tmp_path / "existing.json"
+    existing.write_text("x", encoding="utf-8")
+    with pytest.raises(CL.CeremonyLauncherError):
+        CL.run(
+            policy_path="policy.json",
+            state_path="state.json",
+            request_path=request,
+            approvals_path=approvals,
+            operation_path=operation,
+            result_file=str(existing),
+        )
+    with pytest.raises(CL.CeremonyLauncherError):
+        CL.run(
+            policy_path="policy.json",
+            state_path="state.json",
+            request_path=request,
+            approvals_path=approvals,
+            operation_path=operation,
+            metrics_snapshot=str(tmp_path / "missing" / "metrics.prom"),
+        )
+    assert called == []
+
+
 def test_main_never_prints_secret_result_values(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(
         CL,

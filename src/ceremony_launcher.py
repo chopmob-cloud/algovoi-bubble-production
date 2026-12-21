@@ -12,7 +12,9 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import stat
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -31,10 +33,30 @@ class CeremonyLauncherError(ValueError):
 
 
 def _load_json_object(path: str, name: str) -> dict[str, Any]:
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0)
     try:
-        raw = Path(path).read_bytes()
+        fd = os.open(path, flags)
     except OSError:
         raise CeremonyLauncherError(f"{name} is unreadable") from None
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise CeremonyLauncherError(f"{name} must be a regular file")
+        if info.st_size > MAX_INPUT_BYTES:
+            raise CeremonyLauncherError(f"{name} is too large")
+        chunks: list[bytes] = []
+        total = 0
+        while total <= MAX_INPUT_BYTES:
+            chunk = os.read(fd, min(65536, MAX_INPUT_BYTES + 1 - total))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            total += len(chunk)
+        raw = b"".join(chunks)
+    except OSError:
+        raise CeremonyLauncherError(f"{name} is unreadable") from None
+    finally:
+        os.close(fd)
     if len(raw) > MAX_INPUT_BYTES:
         raise CeremonyLauncherError(f"{name} is too large")
     try:
@@ -99,20 +121,53 @@ def build(
     return coordinator, metrics
 
 
-def _write_snapshot(path: str | None, metrics: ProductionMetrics) -> None:
+def _prepare_snapshot(path: str | None) -> tuple[int, str, str] | None:
     if not path:
-        return
+        return None
     target = Path(path)
-    tmp = target.with_name(target.name + ".tmp")
     try:
-        tmp.write_text(metrics.render_prometheus(), encoding="utf-8", newline="\n")
+        fd, tmp = tempfile.mkstemp(
+            dir=str(target.parent), prefix="." + target.name + ".", suffix=".tmp"
+        )
+    except OSError:
+        raise CeremonyLauncherError("metrics snapshot is not writable") from None
+    return fd, tmp, str(target)
+
+
+def _write_snapshot(prepared: tuple[int, str, str] | None, metrics: ProductionMetrics) -> None:
+    if prepared is None:
+        return
+    fd, tmp, target = prepared
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(metrics.render_prometheus())
+            handle.flush()
+            os.fsync(handle.fileno())
         os.replace(tmp, target)
     except OSError:
         try:
-            tmp.unlink()
+            os.close(fd)
+        except OSError:
+            pass
+        try:
+            os.unlink(tmp)
         except OSError:
             pass
         raise CeremonyLauncherError("metrics snapshot is not writable") from None
+
+
+def _discard_snapshot(prepared: tuple[int, str, str] | None) -> None:
+    if prepared is None:
+        return
+    fd, tmp, _ = prepared
+    try:
+        os.close(fd)
+    except OSError:
+        pass
+    try:
+        os.unlink(tmp)
+    except OSError:
+        pass
 
 
 def run(
@@ -123,6 +178,7 @@ def run(
     approvals_path: str,
     operation_path: str,
     metrics_snapshot: str | None = None,
+    result_file: str | None = None,
 ) -> dict[str, Any]:
     coordinator, metrics = build(policy_path, state_path)
     request = _load_json_object(request_path, "request")
@@ -131,9 +187,52 @@ def run(
     if not isinstance(approvals, list):
         raise CeremonyLauncherError("approvals file must contain an approvals list")
     operation = _load_json_object(operation_path, "operation")
-    result = coordinator.execute(request, approvals, operation=operation)
-    _write_snapshot(metrics_snapshot, metrics)
-    return result
+    result_fd = None
+    result_target = result_file or ""
+    if result_target:
+        try:
+            result_fd = os.open(
+                result_target,
+                os.O_WRONLY
+                | os.O_CREAT
+                | os.O_EXCL
+                | getattr(os, "O_NOFOLLOW", 0),
+                0o600,
+            )
+        except OSError:
+            raise CeremonyLauncherError("result file is not writable") from None
+    prepared = None
+    try:
+        prepared = _prepare_snapshot(metrics_snapshot)
+        result = coordinator.execute(request, approvals, operation=operation)
+        _write_snapshot(prepared, metrics)
+        prepared = None
+        if result_fd is not None:
+            try:
+                with os.fdopen(result_fd, "w", encoding="utf-8", newline="\n") as handle:
+                    json.dump({"ok": True, "result": result}, handle, sort_keys=True)
+                    handle.write("\n")
+                    handle.flush()
+                    os.fsync(handle.fileno())
+            except OSError:
+                try:
+                    os.unlink(result_target)
+                except OSError:
+                    pass
+                raise CeremonyLauncherError("result file is not writable") from None
+        return result
+    except Exception:
+        _discard_snapshot(prepared)
+        if result_fd is not None:
+            try:
+                os.close(result_fd)
+            except OSError:
+                pass
+            try:
+                os.unlink(result_target)
+            except (OSError, TypeError):
+                pass
+        raise
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -158,6 +257,7 @@ def main(argv: list[str] | None = None) -> int:
             approvals_path=args.approvals,
             operation_path=args.operation,
             metrics_snapshot=args.metrics_snapshot or None,
+            result_file=args.result_file or None,
         )
     except CE.CeremonyError as exc:
         print(json.dumps({"ok": False, "error": str(exc)}, sort_keys=True))
@@ -169,16 +269,6 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"ok": False, "error": "ceremony execution failed"}, sort_keys=True))
         return 3
     if args.result_file:
-        try:
-            fd = os.open(
-                args.result_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600
-            )
-            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
-                json.dump({"ok": True, "result": result}, handle, sort_keys=True)
-                handle.write("\n")
-        except OSError:
-            print(json.dumps({"ok": False, "error": "result file is not writable"}, sort_keys=True))
-            return 2
         print(json.dumps({"ok": True, "result_written": True}, sort_keys=True))
     else:
         print(json.dumps({"ok": True, "result_keys": sorted(result)}, sort_keys=True))

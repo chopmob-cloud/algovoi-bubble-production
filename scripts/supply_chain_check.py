@@ -102,6 +102,54 @@ def check_metadata(pins: dict[str, str]) -> list[str]:
     return errors
 
 
+def check_closure(pins: dict[str, str]) -> list[str]:
+    try:
+        data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError):
+        return ["pyproject.toml is unreadable"]
+    project_deps = data.get("project", {}).get("dependencies", [])
+    if not isinstance(project_deps, list):
+        return ["pyproject project.dependencies is not a list"]
+    errors: list[str] = []
+    seen: set[str] = set()
+    queue: list[str] = []
+    for value in project_deps:
+        pinned = _requirement_pin(value) if isinstance(value, str) else None
+        if pinned is None:
+            errors.append(f"project requirement is not exact-pinned: {value}")
+            continue
+        queue.append(pinned[0])
+    try:
+        from packaging.requirements import Requirement
+    except Exception:
+        return errors + ["packaging is not available for dependency closure check"]
+    while queue:
+        name = queue.pop(0)
+        if name in seen:
+            continue
+        seen.add(name)
+        try:
+            distribution = importlib.metadata.distribution(name)
+        except importlib.metadata.PackageNotFoundError:
+            errors.append(f"declared closure package is not installed: {name}")
+            continue
+        if name not in pins:
+            errors.append(f"lock is missing transitive dependency: {name}")
+        for raw in distribution.requires or []:
+            try:
+                requirement = Requirement(raw)
+            except Exception:
+                errors.append(f"invalid installed requirement metadata for {name}")
+                continue
+            if requirement.marker is not None and not requirement.marker.evaluate():
+                continue
+            child = _name(requirement.name)
+            if requirement.extras:
+                continue
+            queue.append(child)
+    return errors
+
+
 def check_sbom(pins: dict[str, str]) -> list[str]:
     path = ROOT / "evidence" / "sbom.cdx.json"
     if not path.is_file():
@@ -215,6 +263,7 @@ def main() -> int:
     pins, errors = read_lock()
     failures.extend(errors)
     failures.extend(check_metadata(pins))
+    failures.extend(check_closure(pins))
     failures.extend(check_sbom(pins))
     audit = subprocess.run(
         [sys.executable, "-m", "pip_audit", "-r", "requirements.lock", "--strict",

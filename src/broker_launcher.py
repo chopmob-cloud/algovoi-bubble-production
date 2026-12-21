@@ -47,6 +47,8 @@ class BrokerConfig:
     caller_id: str = "bubble-broker"
     max_request_bytes: int = 65536
     memlock: bool = True
+    metrics_host: str = ""
+    metrics_port: int = 0
 
     def __repr__(self) -> str:
         return "BrokerConfig(<paths, key material and environment hidden>)"
@@ -119,6 +121,17 @@ def parse_config(environ) -> BrokerConfig:
     caller_id = environ.get("BUBBLE_BROKER_CALLER_ID", "bubble-broker").strip()
     if not caller_id:
         raise LauncherError("caller id must not be empty")
+    metrics_host = environ.get("BUBBLE_BROKER_METRICS_HOST", "").strip()
+    metrics_port_text = environ.get("BUBBLE_BROKER_METRICS_PORT", "").strip()
+    metrics_port = 0
+    if metrics_host or metrics_port_text:
+        if not metrics_host or not metrics_port_text:
+            raise LauncherError("metrics host and port must be set together")
+        if not (metrics_port_text.isascii() and metrics_port_text.isdigit()):
+            raise LauncherError("metrics port must be numeric")
+        metrics_port = int(metrics_port_text)
+        if not (1 <= metrics_port <= 65535):
+            raise LauncherError("metrics port out of range")
     memlock = environ.get("BUBBLE_BROKER_MEMLOCK", "1") not in ("0", "false", "False")
     return BrokerConfig(
         key_file=environ["BUBBLE_BROKER_KEY_FILE"].strip(),
@@ -137,6 +150,8 @@ def parse_config(environ) -> BrokerConfig:
         caller_id=caller_id,
         max_request_bytes=max_bytes,
         memlock=memlock,
+        metrics_host=metrics_host,
+        metrics_port=metrics_port,
     )
 
 
@@ -221,6 +236,14 @@ def main(environ=None) -> int:
         lock_memory()
     server = build(config)
     stop = threading.Event()
+    metrics_server = None
+    if config.metrics_host:
+        from metrics_http import MetricsHTTPServer
+
+        metrics_server = MetricsHTTPServer(
+            server.metrics, config.metrics_host, config.metrics_port
+        )
+        metrics_server.start()
 
     def _stop(signum, frame):
         stop.set()
@@ -233,6 +256,8 @@ def main(environ=None) -> int:
             pass
     finally:
         server.stop()
+        if metrics_server is not None:
+            metrics_server.stop()
     return 0
 
 

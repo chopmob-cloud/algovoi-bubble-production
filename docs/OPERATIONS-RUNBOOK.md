@@ -74,6 +74,48 @@ production-ready; it is not evidence that they have been drilled.
 - Audit chain or anchor mismatch: stop privileged operations, preserve logs and
   treat as incident evidence. Do not delete or rewrite the audit sink.
 
+## Backup and restore
+
+1. Stop the broker (or quiesce writes) per the operator change window. Back up
+   the encrypted data volume containing `broker-state.json` and `audit.jsonl`
+   plus the witness store on its separate host. Never copy private keys or
+   unlock factors into the backup.
+2. Record the audit head and witness checkpoint before and after the backup.
+   A restore is valid only if the audit chain verifies to the recorded head
+   and the witness checkpoint matches.
+3. Restore the encrypted volume on a clean host with the same service accounts
+   and modes (0700 directories, 0600 files), restore the witness store
+   separately, then start the broker and witness in that order.
+4. Run `bubble-production-check --profile ... --topology ... --json`; require
+   exit 0 and `"ok": true`. Exercise a signing request and confirm the audit
+   head advances and the witness anchor advances.
+5. Record operator, commit, restore source, start/end timestamps, observed
+   RTO/RPO and the exact commands and exit codes. A restore drill that has not
+   been observed is not a passing drill.
+
+## Monitoring and alerting
+
+Alert on: broker refusals by reason, rate-limit hits, anchor failures, witness
+conflicts, audit-chain verification failures, ceremony latency, audit backlog,
+and clock skew beyond the configured skew window. Labels must not include
+secrets, key material, message plaintext, nonces or provider credentials.
+A monitoring gap or lost scrape target is an incident, not a silent state.
+Run `deploy/reference/check_hardening.sh` on both hosts at deploy and after
+any unit change; require `REFERENCE_HARDENING_UNITS_OK`.
+
+## Operational drills to record
+
+- Two restore drills from different share-loss patterns with measured RTO/RPO.
+- One full rotation, re-seal and revocation cycle with timings.
+- Disk full, log full, clock skew, restart storm and rate-limit flood.
+- Rollback detection from an older journal and anchor pair.
+- Witness outage ordering; I9 destruction must remain available.
+- At least one drill must be run cold by a party who did not write this
+  runbook.
+
+Record each drill under the evidence room with operator, commit, commands,
+exit codes, timings and observed output. Stage 4 live issuance remains HOLD.
+
 ## Incident response
 
 - Suspected host compromise: isolate the host, preserve memory/logs where

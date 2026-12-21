@@ -161,7 +161,11 @@ class AuditLog:
         self._sequence = 0
         self._head = GENESIS_HASH
         if self._path.exists():
-            records = self._read_and_verify()
+            try:
+                records = self._read_and_verify()
+            except AuditError:
+                self._count_chain_failure()
+                raise
             if records:
                 self._sequence = records[-1]["payload"]["sequence"]
                 self._head = records[-1]["payload"]["_record_hash"]
@@ -238,13 +242,24 @@ class AuditLog:
             expected_sequence += 1
         return records
 
+    def _count_chain_failure(self) -> None:
+        if self._metrics is not None:
+            try:
+                self._metrics.inc("audit_chain_failures_total", reason="audit_chain_failure")
+            except MetricsError:
+                pass
+
     def verify(self) -> list[dict[str, Any]]:
         """Verify the whole chain and that it still matches the held head."""
-        records = self._read_and_verify()
-        if len(records) != self._sequence:
-            raise AuditError("audit log truncation detected")
-        if (records[-1]["record_hash"] if records else GENESIS_HASH) != self._head:
-            raise AuditError("audit head mismatch")
+        try:
+            records = self._read_and_verify()
+            if len(records) != self._sequence:
+                raise AuditError("audit log truncation detected")
+            if (records[-1]["record_hash"] if records else GENESIS_HASH) != self._head:
+                raise AuditError("audit head mismatch")
+        except AuditError:
+            self._count_chain_failure()
+            raise
         return records
 
     def _validate_anchor(

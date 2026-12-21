@@ -1481,6 +1481,54 @@ MUTATIONS.extend(
 )
 
 
+MUTATIONS.extend(
+    [
+        {
+            "id": "composite-skip-capability-check",
+            "file": "src/composite_signer.py",
+            "old": "        if supported is not True:\n            raise SignerAdapterError(\"signing provider does not support the required half\")",
+            "new": "        if False:\n            raise SignerAdapterError(\"signing provider does not support the required half\")",
+            "test": "tests/test_composite_signer.py::test_composite_refuses_capability_missing",
+        },
+        {
+            "id": "composite-skip-health-check",
+            "file": "src/composite_signer.py",
+            "old": "            return self._classical.health() is True and self._pqc.health() is True",
+            "new": "            return True",
+            "test": "tests/test_composite_signer.py::test_composite_unhealthy_half_refuses_without_signing",
+        },
+        {
+            "id": "composite-skip-statement-verification",
+            "file": "src/composite_signer.py",
+            "old": "        if not PC.verify_signed_statement(statement, self._public, expected_era=0):\n            raise SignerAdapterError(\"signer returned invalid statement\")",
+            "new": "        if False:\n            raise SignerAdapterError(\"signer returned invalid statement\")",
+            "test": "tests/test_composite_signer.py::test_composite_malformed_half_signature_is_refused",
+        },
+        {
+            "id": "composite-skip-message-validation",
+            "file": "src/composite_signer.py",
+            "old": "        if type(message) is not bytes or not message:\n            raise SignerAdapterError(\"message must be non-empty bytes\")",
+            "new": "        if False:\n            raise SignerAdapterError(\"message must be non-empty bytes\")",
+            "test": "tests/test_composite_signer.py::test_composite_validates_message_and_hides_handles",
+        },
+        {
+            "id": "pkcs11-capability-skip-mechanism",
+            "file": "src/pkcs11_backend.py",
+            "old": "        if not any(self._mechanism_name(m) == want for m in supported):\n            return False",
+            "new": "        if False:\n            return False",
+            "test": "tests/test_pkcs11_backend.py::test_pkcs11_capability_requires_mechanism",
+        },
+        {
+            "id": "pkcs11-sign-skip-error-wrap",
+            "file": "src/pkcs11_backend.py",
+            "old": "        except Exception:\n            raise SignerAdapterError(\"PKCS#11 signing failed\") from None",
+            "new": "        except Exception:\n            raise",
+            "test": "tests/test_pkcs11_backend.py::test_pkcs11_sign_failure_wraps_without_leaking_pin",
+        },
+    ]
+)
+
+
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 

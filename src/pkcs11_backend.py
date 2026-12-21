@@ -117,7 +117,18 @@ class PKCS11TokenBackend:
         except Exception:
             return False
         want = "EDDSA" if role == "classical" else "ML_DSA"
-        return any(self._mechanism_name(m) == want for m in supported)
+        if not any(self._mechanism_name(m) == want for m in supported):
+            return False
+        try:
+            session = self._open()
+            try:
+                self._find_object(session, spec, "PUBLIC_KEY")
+                self._find_object(session, spec, "PRIVATE_KEY")
+            finally:
+                session.close()
+        except Exception:
+            return False
+        return True
 
     def health(self) -> bool:
         try:

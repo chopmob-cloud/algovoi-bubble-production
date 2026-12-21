@@ -76,10 +76,11 @@ without leaking provider errors or handles. Contract tests are in
 ## Not yet built
 
 - Concrete cloud KMS client backend and live-provider capability checks.
-- Real SoftHSM exercise of `PKCS11TokenBackend` in the Linux clean-room; local
-  tests currently use a fake token library.
-- Clean-room, mutation and red-team gates for the Stage 3 signer slice; the
-  current facade tests use local fake backends only.
+- Per-call provider timeout enforcement in the composite facade; a provider that
+  never returns still blocks the caller until the concrete client adds its own
+  bounded timeout.
+- Stage 3 Qwen review and the follow-up red-team retest after the mutation,
+  object-presence and documentation updates.
 
 The remote witness client and separately operated TLS witness service are built
 and documented in `WITNESS-TRANSPORT.md`. The TLS 1.3 mutual-authentication

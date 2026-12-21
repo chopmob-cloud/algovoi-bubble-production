@@ -87,15 +87,18 @@ and is not claimed unless a token is actually exercised.
   pinned key references, CKA_ID/label lookup, Ed25519 EdDSA signing and
   fail-closed capability checks; fake-library tests in
   `tests/test_pkcs11_backend.py`.
-- Local Windows suite: 208 passed, 2 skipped.
+- Real SoftHSM 2.6.1 clean-room exercise of `PKCS11TokenBackend` at commit
+  `0d96138`: 32-byte public key, 64-byte Ed25519 signature verified with
+  `cryptography`; `pqc_capability=false`.
+- Red-team Stage 3 probe at `0d96138`: PASS, 0 findings, 1237 checks.
+- Local Windows suite: 210 passed, 2 skipped.
 
 ## Next build steps
 
-1. Add concrete PKCS#11 and cloud KMS `SigningBackend` clients with pinned key
-   references, bounded timeouts, health checks and fail-closed capability
-   checks.
-2. Exercise the PKCS#11 backend against SoftHSM in the Linux clean-room and
-   the KMS backend against a live provider; rerun the capability probe.
-3. Add mutation coverage and negative tests for provider timeouts, credential
-   leakage, backend substitution and downgrade, then the independent model and
-   red-team Stage 3 probes.
+1. Add the concrete cloud KMS `SigningBackend` client with pinned key
+   references, bounded timeouts, provider capability and health checks, and a
+   live-provider parity test.
+2. Add mutation coverage and negative tests for provider timeouts, credential
+   leakage, backend substitution and downgrade.
+3. Run the Qwen review and a follow-up red-team test for the cloud KMS client,
+   mutation guards and note-driven fixes.

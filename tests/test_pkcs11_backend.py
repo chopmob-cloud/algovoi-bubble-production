@@ -138,6 +138,20 @@ def test_pkcs11_capability_and_public_bytes_decode():
     assert backend.public_bytes(ref) == b"\x11" * 32
 
 
+def test_pkcs11_capability_requires_objects():
+    backend, fake = _backend()
+    ref = KeyRef("ed-k1", "1")
+    fake.objects.clear()
+    assert backend.capability(ref, "classical") is False
+
+
+def test_pkcs11_capability_requires_mechanism():
+    backend, fake = _backend()
+    ref = KeyRef("ed-k1", "1")
+    fake.mechanisms = []
+    assert backend.capability(ref, "classical") is False
+
+
 def test_pkcs11_composite_signs_with_fake_pqc_half():
     classical_key = SB.new_key()
     point = b"\x04\x20" + classical_key.public_key().public_bytes_raw()

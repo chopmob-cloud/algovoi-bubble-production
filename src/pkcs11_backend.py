@@ -110,7 +110,7 @@ class PKCS11TokenBackend:
         try:
             session = self._open()
             try:
-                seq = session.get_mechanisms()
+                seq = session.token.slot.get_mechanisms()
                 supported = list(seq) if seq is not None else []
             finally:
                 session.close()

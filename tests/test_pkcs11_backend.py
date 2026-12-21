@@ -50,9 +50,18 @@ class FakeSession:
         self.closed = True
 
 
+class FakeSlot:
+    def __init__(self, backend):
+        self.backend = backend
+
+    def get_mechanisms(self):
+        return self.backend.mechanisms
+
+
 class FakeToken:
     def __init__(self, backend):
         self.backend = backend
+        self.slot = FakeSlot(backend)
 
     def open(self, user_pin, rw=False):
         if user_pin != "1234":

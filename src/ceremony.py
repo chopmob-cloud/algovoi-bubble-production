@@ -219,7 +219,13 @@ class CeremonyCoordinator:
         clock: Any | None = None,
         worker_command: list[str] | None = None,
         worker_timeout: float = 30.0,
+        metrics: Any | None = None,
     ) -> None:
+        from production_metrics import ProductionMetrics
+
+        if metrics is not None and not isinstance(metrics, ProductionMetrics):
+            raise CeremonyPolicyError("metrics must be a ProductionMetrics")
+        self._metrics = metrics
         if not isinstance(policy, CeremonyPolicy):
             raise CeremonyPolicyError("policy must be a CeremonyPolicy")
         if not isinstance(worker_timeout, (int, float)) or worker_timeout <= 0:
@@ -370,6 +376,7 @@ class CeremonyCoordinator:
             sort_keys=True,
             separators=(",", ":"),
         )
+        started = time.monotonic()
         try:
             completed = subprocess.run(
                 command,
@@ -383,6 +390,16 @@ class CeremonyCoordinator:
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise CeremonyWorkerError("ceremony worker failed to start or timed out") from exc
+        finally:
+            if self._metrics is not None:
+                from production_metrics import MetricsError
+
+                try:
+                    self._metrics.set_value(
+                        "ceremony_latency_seconds", time.monotonic() - started
+                    )
+                except MetricsError:
+                    pass
         lines = [line for line in completed.stdout.splitlines() if line.strip()]
         if not lines:
             raise CeremonyWorkerError("ceremony worker returned no result")

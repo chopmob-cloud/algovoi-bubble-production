@@ -42,8 +42,9 @@ SystemCallArchitectures=native
 LimitCORE=0
 LimitMEMLOCK=67108864
 ReadWritePaths=/var/lib/bubble-broker /run/bubble-broker
-# Replace with the operator launcher that builds BrokerEngine/BrokerUnixServer
-# from /etc/bubble-broker/broker.env and binds only the Unix socket.
+# Starts BrokerEngine/BrokerUnixServer from the environment file using
+# the shipped reference launcher from /etc/bubble-broker/broker.env,
+# binding only the Unix socket.
 ExecStart=/opt/bubble-production/run_broker.py
 Restart=on-failure
 RestartSec=2

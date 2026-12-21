@@ -29,9 +29,14 @@ HSM.
   `BUBBLE_WITNESS_PORT`, `BUBBLE_WITNESS_CERTFILE`,
   `BUBBLE_WITNESS_KEYFILE`, `BUBBLE_WITNESS_CLIENT_CA_FILE` and
   `BUBBLE_WITNESS_ALLOWED_CALLERS`. The witness launcher starts
-  `WitnessTLSServer` with pinned certificates and CRLs. The broker launcher
-  configuration and caller-policy loader are in `broker_launcher.py`; the
-  broker process entrypoint must bind only the Unix socket.
+  `WitnessTLSServer` with pinned certificates and CRLs. The broker launcher is
+  `deploy/reference/run_broker.py` with `broker_launcher.py`; it requires
+  `BUBBLE_BROKER_KEY_FILE`, `BUBBLE_BROKER_STATE`, `BUBBLE_BROKER_AUDIT`,
+  `BUBBLE_BROKER_SOCKET`, `BUBBLE_BROKER_ALLOWED_UID`,
+  `BUBBLE_BROKER_CALLERS_FILE`, `BUBBLE_WITNESS_ENDPOINT`,
+  `BUBBLE_WITNESS_CA_FILE`, `BUBBLE_WITNESS_CERTFILE`,
+  `BUBBLE_WITNESS_KEYFILE` and `BUBBLE_WITNESS_ANCHOR_PUBLIC_FILE`, and binds
+  only the Unix socket.
 
 ## Encrypted data volume
 

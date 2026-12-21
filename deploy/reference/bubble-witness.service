@@ -2,6 +2,8 @@
 Description=AlgoVoi Bubble witness TLS service (reference)
 After=network-online.target
 Wants=network-online.target
+RequiresMountsFor=/var/lib/bubble-witness
+AssertPathIsMountPoint=/var/lib/bubble-witness
 
 [Service]
 Type=simple

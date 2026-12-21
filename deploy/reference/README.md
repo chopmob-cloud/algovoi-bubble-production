@@ -6,9 +6,13 @@ HSM.
 
 ## Layout
 
-- Broker: Unix-domain socket only, `AF_UNIX`, mode 0600, peer-UID allowlist.
-  It does not listen on TCP. Its state and audit log live under
-  `/var/lib/bubble-broker` (systemd `StateDirectory`, mode 0700, UMask 0077).
+- Broker: Unix-domain socket listener only (no TCP listener), mode 0600,
+  peer-UID allowlist. Its restricted address families are `AF_UNIX`,
+  `AF_INET` and `AF_INET6` so it can make outbound TLS connections to the
+  separately operated witness; inbound TCP is denied by the host firewall.
+  State and audit log live under `/var/lib/bubble-broker` (systemd
+  `StateDirectory`, mode 0700, UMask 0077). `RequiresMountsFor` and
+  `AssertPathIsMountPoint` refuse start if the encrypted volume is absent.
 - Witness: TLS 1.3 mutual-authentication service on a separately operated
   host/account, `AF_INET AF_INET6` only. Certificates and CRLs are under
   `/etc/bubble-witness/tls`; state is under `/var/lib/bubble-witness`.
@@ -34,10 +38,11 @@ units. Example (operator performs this on the host, not in the repository):
     chown bubble-broker:bubble-broker /var/lib/bubble-broker
     chmod 0700 /var/lib/bubble-broker
 
-Do the same for `/var/lib/bubble-witness` on its separate host. The
-`check_hardening.sh` script refuses a data path that is not on an encrypted
-filesystem. Keep keys for the encrypted volume out of the broker/witness
-environment files and out of the audit directory.
+Do the same for `/var/lib/bubble-witness` on its separate host. The `check_hardening.sh` script requires both data directories to exist, to be
+their own mount points, and to have a dm-crypt/LUKS backing device in their
+`lsblk` chain; it fails closed on a missing directory, a plain root-filesystem
+directory or a non-dm-crypt filesystem. Keep keys for the encrypted volume out
+of the broker/witness environment files and out of the audit directory.
 
 ## Network allowlist and TLS
 
@@ -60,10 +65,11 @@ must be disabled at the host level.
 
 ## Verification
 
-Run `deploy/reference/check_hardening.sh` on the target host after installing
-the units and encrypted mounts. It must print
-`REFERENCE_HARDENING_UNITS_OK` and exit 0. A missing unit, missing hardening
-directive, wrong address family or unencrypted data path fails closed.
+Run `bash deploy/reference/check_hardening.sh` (or `chmod +x` first) on the
+target host after installing the units and encrypted mounts. It must print
+`REFERENCE_HARDENING_UNITS_OK` and exit 0. A missing unit, missing or duplicated
+hardening directive, weakened value or wrong address-family set, missing
+encrypted mount point or non-dm-crypt backing device fails closed.
 
 ## Drills and evidence
 

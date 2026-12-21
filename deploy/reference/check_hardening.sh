@@ -10,21 +10,33 @@ for file in "$BROKER" "$WITNESS" "$ENV"; do
   [ -r "$file" ] || { echo "missing or unreadable file: $file"; exit 1; }
 done
 
-# Exact single-assignment parser: ignores blank/comment lines, strips inline
-# comments, requires exactly one occurrence and the exact expected value.
+# Section-aware exact single-assignment parser. Comment-only lines are ignored;
+# inline comments on directive lines are rejected because systemd does not
+# treat them as comments. A directive must appear exactly once, in the required
+# section, with the exact value.
 exact() {
-  local file="$1" key="$2" want="$3"
-  awk -v key="$key" -v want="$want" '
+  local file="$1" section="$2" key="$3" want="$4"
+  awk -v key="$key" -v want="$want" -v wantsec="$section" '
     function trim(s) { gsub(/^[ \t\r]+|[ \t\r]+$/, "", s); return s }
+    BEGIN { section = "" }
     {
-      line = $0
-      sub(/#.*/, "", line)
-      line = trim(line)
+      line = trim($0)
       if (line == "") next
-      prefix = key "="
-      if (index(line, prefix) == 1) {
+      if (substr(line, 1, 1) == "#") next
+      if (substr(line, 1, 1) == "[") {
+        if (line == "[Unit]" || line == "[Service]" || line == "[Install]") {
+          section = line
+        } else {
+          bad = 1
+          section = "INVALID"
+        }
+        next
+      }
+      if (index(line, key "=") == 1) {
         count++
-        value = trim(substr(line, length(prefix) + 1))
+        if (section != wantsec) bad = 1
+        if (index(line, "#") > 0) bad = 1
+        value = trim(substr(line, length(key) + 2))
         if (value != want) bad = 1
       }
     }
@@ -32,9 +44,9 @@ exact() {
 }
 
 require() {
-  local file="$1" key="$2" want="$3"
-  exact "$file" "$key" "$want" || {
-    echo "hardening directive missing, duplicated or wrong in $file: $key=$want"
+  local file="$1" section="$2" key="$3" want="$4"
+  exact "$file" "$section" "$key" "$want" || {
+    echo "hardening directive missing, duplicated, misplaced or wrong in $file [$section]: $key=$want"
     exit 1
   }
 }
@@ -47,6 +59,7 @@ for spec in \
   "PrivateDevices=true" \
   "ProtectKernelTunables=true" \
   "ProtectKernelModules=true" \
+  "ProtectKernelLogs=true" \
   "ProtectControlGroups=true" \
   "ProtectClock=true" \
   "ProtectHostname=true" \
@@ -62,19 +75,23 @@ for spec in \
   "SystemCallFilter=@system-service" \
   "SystemCallArchitectures=native" \
   "LimitCORE=0" \
-  "UMask=0077"; do
+  "UMask=0077" \
+  "StateDirectoryMode=0700" \
+  "RuntimeDirectoryMode=0700"; do
   key="${spec%%=*}"
   value="${spec#*=}"
-  require "$BROKER" "$key" "$value"
-  require "$WITNESS" "$key" "$value"
+  require "$BROKER" "[Service]" "$key" "$value"
+  require "$WITNESS" "[Service]" "$key" "$value"
 done
 
-require "$BROKER" "RestrictAddressFamilies" "AF_UNIX AF_INET AF_INET6"
-require "$WITNESS" "RestrictAddressFamilies" "AF_INET AF_INET6"
-require "$BROKER" "RequiresMountsFor" "/var/lib/bubble-broker"
-require "$BROKER" "AssertPathIsMountPoint" "/var/lib/bubble-broker"
-require "$WITNESS" "RequiresMountsFor" "/var/lib/bubble-witness"
-require "$WITNESS" "AssertPathIsMountPoint" "/var/lib/bubble-witness"
+require "$BROKER" "[Service]" "RestrictAddressFamilies" "AF_UNIX AF_INET AF_INET6"
+require "$WITNESS" "[Service]" "RestrictAddressFamilies" "AF_INET AF_INET6"
+require "$BROKER" "[Unit]" "RequiresMountsFor" "/var/lib/bubble-broker"
+require "$BROKER" "[Unit]" "AssertPathIsMountPoint" "/var/lib/bubble-broker"
+require "$WITNESS" "[Unit]" "RequiresMountsFor" "/var/lib/bubble-witness"
+require "$WITNESS" "[Unit]" "AssertPathIsMountPoint" "/var/lib/bubble-witness"
+require "$BROKER" "[Service]" "ReadWritePaths" "/var/lib/bubble-broker /run/bubble-broker"
+require "$WITNESS" "[Service]" "ReadWritePaths" "/var/lib/bubble-witness"
 
 # The env example must contain only non-secret configuration names.
 if grep -Eiq '(PRIVATE[ _-]?KEY|PASSWORD|SECRET|TOKEN|PIN)[[:space:]]*=' "$ENV"; then

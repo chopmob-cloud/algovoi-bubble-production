@@ -67,9 +67,10 @@ must be disabled at the host level.
 
 Run `bash deploy/reference/check_hardening.sh` (or `chmod +x` first) on the
 target host after installing the units and encrypted mounts. It must print
-`REFERENCE_HARDENING_UNITS_OK` and exit 0. A missing unit, missing or duplicated
-hardening directive, weakened value or wrong address-family set, missing
-encrypted mount point or non-dm-crypt backing device fails closed.
+`REFERENCE_HARDENING_UNITS_OK` and exit 0. A missing unit, missing, duplicated,
+misplaced or inline-commented hardening directive, weakened value, non-empty
+capability set or wrong address-family set, missing encrypted mount point or
+non-dm-crypt backing device fails closed.
 
 ## Drills and evidence
 

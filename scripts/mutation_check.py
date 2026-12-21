@@ -1593,6 +1593,13 @@ MUTATIONS.extend(
             "new": "        if False:\n            raise LauncherError(f\"missing configuration: {name}\")",
             "test": "tests/test_broker_launcher.py::test_broker_config_parse_and_defaults",
         },
+        {
+            "id": "broker-endpoint-skip-wildcard-check",
+            "file": "src/broker_launcher.py",
+            "old": "    if host in (\"*\", \"0.0.0.0\", \"::\"):\n        raise LauncherError(\"wildcard witness endpoints are not allowed\")",
+            "new": "    if False:\n        raise LauncherError(\"wildcard witness endpoints are not allowed\")",
+            "test": "tests/test_broker_launcher.py::test_anchor_public_loader_and_endpoint_validation",
+        },
     ]
 )
 

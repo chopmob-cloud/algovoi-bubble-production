@@ -171,7 +171,10 @@ def test_audit_explicit_anchor_public_verifies_witness_receipt(tmp_path):
 def test_audit_tamper_and_truncation_are_detected(tmp_path):
     witness = _witness(tmp_path)
     path = tmp_path / "audit.jsonl"
-    log = AL.AuditLog(path, _keypair(), anchor=witness.anchor, clock=lambda: 1)
+    metrics = PM.ProductionMetrics()
+    log = AL.AuditLog(
+        path, _keypair(), anchor=witness.anchor, clock=lambda: 1, metrics=metrics
+    )
     _append(log)
     _append(log, kind="public_key")
     lines = path.read_text(encoding="utf-8").splitlines()
@@ -183,6 +186,10 @@ def test_audit_tamper_and_truncation_are_detected(tmp_path):
     path.write_text(lines[0] + "\n", encoding="utf-8")
     with pytest.raises(AL.AuditError):
         log.verify()
+    assert (
+        'audit_chain_failures_total{reason="audit_chain_failure"} 2'
+        in metrics.render_prometheus()
+    )
 
 
 def test_audit_anchor_failure_rolls_back_and_does_not_advance_head(tmp_path):

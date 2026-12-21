@@ -1529,6 +1529,47 @@ MUTATIONS.extend(
 )
 
 
+MUTATIONS.extend(
+    [
+        {
+            "id": "metrics-skip-reason-validation",
+            "file": "src/production_metrics.py",
+            "old": "    if (\n        type(reason) is not str\n        or not reason\n        or len(reason) > 64\n        or not all(c.isalnum() or c in \"_.:-\" for c in reason)\n    ):\n        raise MetricsError(\"reason label must be a short bounded token\")",
+            "new": "    if False:\n        raise MetricsError(\"reason label must be a short bounded token\")",
+            "test": "tests/test_production_metrics.py::test_metrics_refuses_unknown_names_and_bad_labels",
+        },
+        {
+            "id": "metrics-skip-negative-amount",
+            "file": "src/production_metrics.py",
+            "old": "        if type(amount) is not int or isinstance(amount, bool) or amount < 0:\n            raise MetricsError(\"counter increment must be a non-negative int\")",
+            "new": "        if False:\n            raise MetricsError(\"counter increment must be a non-negative int\")",
+            "test": "tests/test_production_metrics.py::test_metrics_refuses_bad_counter_and_gauge_values",
+        },
+        {
+            "id": "metrics-skip-gauge-finite-check",
+            "file": "src/production_metrics.py",
+            "old": "        if (\n            isinstance(value, bool)\n            or not isinstance(value, (int, float))\n            or value != value\n            or value in (float(\"inf\"), float(\"-inf\"))\n        ):\n            raise MetricsError(\"gauge value must be a finite number\")",
+            "new": "        if False:\n            raise MetricsError(\"gauge value must be a finite number\")",
+            "test": "tests/test_production_metrics.py::test_metrics_refuses_bad_counter_and_gauge_values",
+        },
+        {
+            "id": "metrics-http-skip-path-check",
+            "file": "src/metrics_http.py",
+            "old": "                if len(self.path) > MAX_PATH or self.path != \"/metrics\":\n                    self._send(404, b\"not found\\n\", \"text/plain; charset=utf-8\")\n                    return",
+            "new": "                if False:\n                    self._send(404, b\"not found\\n\", \"text/plain; charset=utf-8\")\n                    return",
+            "test": "tests/test_metrics_http.py::test_metrics_http_serves_only_metrics_get_and_head",
+        },
+        {
+            "id": "metrics-http-accept-post",
+            "file": "src/metrics_http.py",
+            "old": "            do_POST = _refuse",
+            "new": "            do_POST = do_GET",
+            "test": "tests/test_metrics_http.py::test_metrics_http_serves_only_metrics_get_and_head",
+        },
+    ]
+)
+
+
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 

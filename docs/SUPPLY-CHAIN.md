@@ -18,10 +18,14 @@ The check performs four steps:
 1. Every non-comment line in `requirements.lock` must be an exact `==` pin.
 2. `pip-audit -r requirements.lock --strict` must report no known
    vulnerabilities.
-3. `detect-secrets scan --baseline .secrets.baseline` must report no new
-   findings. The baseline carries one audited test-fixture match in
+3. `detect-secrets scan` runs over the tracked tree (excluding the baseline
+   itself) and its JSON results are compared with `.secrets.baseline`; any
+   finding not already audited there fails the gate, and the baseline file is
+   never rewritten. The baseline carries one audited test-fixture match in
    `tests/test_tls_revocation.py` marked `is_secret: false`.
-4. The wheel and sdist are built twice with setuptools 80.9.0 and
+   `requirements.lock` must be a complete exact-pinned closure and must agree
+   with `evidence/sbom.cdx.json`, which must be present and valid CycloneDX.
+4. The wheel and sdist are built twice with setuptools 84.1.0 and
    `SOURCE_DATE_EPOCH`; the sdist is normalised (member mtimes, ownership and
    gzip mtime fixed) before its SHA-256 is compared. Both hashes must match.
 

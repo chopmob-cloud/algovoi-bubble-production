@@ -20,6 +20,7 @@ package-dir = {"" = "src"}
 py-modules = [
     "production_common",
     "signer_adapter",
+    "composite_signer",
     "transport_tls",
     "witness_client",
     "witness_service",

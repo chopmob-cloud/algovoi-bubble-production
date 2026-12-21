@@ -62,12 +62,24 @@ classical key reference and one ML-DSA-65 key reference, each selectable from
 PKCS#11 or KMS. The probe, versions and design decision are recorded in
 `docs/SIGNER-CAPABILITY.md`.
 
+## Signer composite facade
+
+`src/composite_signer.py` implements `CompositeHybridSigner`, which composes
+one Ed25519 half and one ML-DSA-65 half behind `SignerProvider`. Each half is
+selected by configuration from a `PKCS11SigningHalf` or `KmsSigningHalf`
+`SigningBackend`. The facade pins both public halves at construction, checks
+provider capability and health, produces the pinned hybrid statement, and
+refuses malformed statements, provider failures, wrong roles and rotated keys
+without leaking provider errors or handles. Contract tests are in
+`tests/test_composite_signer.py`.
+
 ## Not yet built
 
-- The composite PKCS#11/KMS hybrid signer adapter implementation and its
-  contract tests; the capability gate and design are recorded above.
-- Concrete cloud KMS backend implementation and capability check for Ed25519
-  plus ML-DSA-65.
+- Concrete PKCS#11 session backend (`SigningBackend` over a token library) and
+  concrete cloud KMS client backend, plus their real-token and live-provider
+  capability checks.
+- Clean-room, mutation and red-team gates for the Stage 3 signer slice; the
+  current facade tests use local fake backends only.
 
 The remote witness client and separately operated TLS witness service are built
 and documented in `WITNESS-TRANSPORT.md`. The TLS 1.3 mutual-authentication

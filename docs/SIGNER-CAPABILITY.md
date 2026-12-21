@@ -78,12 +78,20 @@ that cannot produce both halves is refused at adapter construction with a
 capability error, not silently used for one half. Physical HSM remains optional
 and is not claimed unless a token is actually exercised.
 
+## Implemented
+
+- `src/composite_signer.py`: `CompositeHybridSigner`, `SigningHalf`,
+  `SigningBackend`, `PKCS11SigningHalf` and `KmsSigningHalf`; contract tests
+  in `tests/test_composite_signer.py`.
+- Local Windows suite: 201 passed, 2 skipped.
+
 ## Next build steps
 
-1. Add the PKCS#11 half interface and composite signer adapter with explicit
-   capability check, pinned key references and fail-closed health/sign paths.
-2. Add contract and negative tests, including provider timeout, unavailable
-   provider, substituted key reference, downgrade and private-material leak
-   checks, plus mutation coverage.
-3. Run the adapter and capability probe in the Linux clean-room, then the
-   independent model review and red-team Stage 3 probe.
+1. Add concrete PKCS#11 and cloud KMS `SigningBackend` clients with pinned key
+   references, bounded timeouts, health checks and fail-closed capability
+   checks.
+2. Exercise the PKCS#11 backend against SoftHSM in the Linux clean-room and
+   the KMS backend against a live provider; rerun the capability probe.
+3. Add mutation coverage and negative tests for provider timeouts, credential
+   leakage, backend substitution and downgrade, then the independent model and
+   red-team Stage 3 probes.

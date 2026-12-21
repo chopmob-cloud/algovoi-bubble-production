@@ -19,6 +19,7 @@ import threading
 from typing import Any
 
 import sats_canon
+from production_metrics import MetricsError, ProductionMetrics
 from production_common import (
     HybridKeyPair,
     HybridPublicKey,
@@ -128,7 +129,11 @@ class AuditLog:
         clock: Callable[[], int] | None = None,
         policy_version: str = POLICY_VERSION,
         broker_version: str = BROKER_VERSION,
+        metrics: ProductionMetrics | None = None,
     ) -> None:
+        if metrics is not None and not isinstance(metrics, ProductionMetrics):
+            raise AuditError("metrics must be a ProductionMetrics")
+        self._metrics = metrics
         if not isinstance(keypair, HybridKeyPair):
             raise AuditError("audit keypair must be a HybridKeyPair")
         if not callable(anchor):
@@ -345,6 +350,11 @@ class AuditLog:
                 receipt = self._anchor(self._stream_id, sequence, digest)
                 self._validate_anchor(receipt, self._stream_id, sequence, digest)
             except Exception as exc:
+                if self._metrics is not None:
+                    try:
+                        self._metrics.inc("anchor_failures_total", reason="anchor_failure")
+                    except MetricsError:
+                        pass
                 try:
                     with open(self._path, "r+b") as handle:
                         handle.truncate(size)

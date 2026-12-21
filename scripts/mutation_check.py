@@ -1570,6 +1570,40 @@ MUTATIONS.extend(
 )
 
 
+MUTATIONS.extend(
+    [
+        {
+            "id": "key-store-skip-overwrite-check",
+            "file": "src/key_store.py",
+            "old": "    if target.exists():\n        raise KeyStoreError(\"refusing to overwrite existing key file\")",
+            "new": "    if False:\n        raise KeyStoreError(\"refusing to overwrite existing key file\")",
+            "test": "tests/test_key_store.py::test_key_store_refuses_overwrite_bad_mode_symlink_and_malformed",
+        },
+        {
+            "id": "key-store-skip-project-tree-check",
+            "file": "src/key_store.py",
+            "old": "    if target.is_symlink() or target.resolve().is_relative_to(Path.cwd().resolve()):\n        raise KeyStoreError(\"key file must be outside the project tree and not a symlink\")",
+            "new": "    if target.is_symlink():\n        raise KeyStoreError(\"key file must be outside the project tree and not a symlink\")",
+            "test": "tests/test_key_store.py::test_key_store_refuses_project_tree_and_bad_seeds",
+        },
+        {
+            "id": "witness-launcher-skip-required-check",
+            "file": "src/witness_launcher.py",
+            "old": "        if type(value) is not str or not value.strip():\n            raise LauncherError(f\"missing configuration: {name}\")",
+            "new": "        if False:\n            raise LauncherError(f\"missing configuration: {name}\")",
+            "test": "tests/test_witness_launcher.py::test_parse_config_refuses_missing_and_bad_values",
+        },
+        {
+            "id": "broker-launcher-skip-required-check",
+            "file": "src/broker_launcher.py",
+            "old": "        if type(value) is not str or not value.strip():\n            raise LauncherError(f\"missing configuration: {name}\")",
+            "new": "        if False:\n            raise LauncherError(f\"missing configuration: {name}\")",
+            "test": "tests/test_broker_launcher.py::test_broker_config_parse_and_defaults",
+        },
+    ]
+)
+
+
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 

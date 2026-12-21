@@ -15,6 +15,12 @@ BASE = {
     "BUBBLE_BROKER_SOCKET": "/run/bubble-broker/broker.sock",
     "BUBBLE_BROKER_ALLOWED_UID": "983",
     "BUBBLE_BROKER_CALLERS_FILE": "/etc/bubble-broker/callers.json",
+    "BUBBLE_WITNESS_ENDPOINT": "witness.example:8443",
+    "BUBBLE_WITNESS_SERVER_NAME": "witness.example",
+    "BUBBLE_WITNESS_CA_FILE": "/etc/bubble-broker/tls/witness-ca.pem",
+    "BUBBLE_WITNESS_CERTFILE": "/etc/bubble-broker/tls/broker-client.pem",
+    "BUBBLE_WITNESS_KEYFILE": "/etc/bubble-broker/tls/broker-client.key",
+    "BUBBLE_WITNESS_ANCHOR_PUBLIC_FILE": "/etc/bubble-broker/tls/witness-anchor.json",
 }
 
 
@@ -25,6 +31,8 @@ def test_broker_config_parse_and_defaults():
     assert cfg.memlock is True
     assert "hidden" in repr(cfg)
     for key in BASE:
+        if key == "BUBBLE_WITNESS_SERVER_NAME":
+            continue
         bad = dict(BASE)
         bad[key] = ""
         with pytest.raises(BL.LauncherError):

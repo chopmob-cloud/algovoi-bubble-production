@@ -16,6 +16,11 @@ _REQUIRED = (
     "BUBBLE_BROKER_SOCKET",
     "BUBBLE_BROKER_ALLOWED_UID",
     "BUBBLE_BROKER_CALLERS_FILE",
+    "BUBBLE_WITNESS_ENDPOINT",
+    "BUBBLE_WITNESS_CA_FILE",
+    "BUBBLE_WITNESS_CERTFILE",
+    "BUBBLE_WITNESS_KEYFILE",
+    "BUBBLE_WITNESS_ANCHOR_PUBLIC_FILE",
 )
 
 
@@ -31,6 +36,14 @@ class BrokerConfig:
     socket_path: str
     allowed_uid: int
     callers_file: str
+    witness_host: str
+    witness_port: int
+    witness_server_name: str
+    witness_ca_file: str
+    witness_certfile: str
+    witness_keyfile: str
+    witness_anchor_file: str
+    caller_id: str = "bubble-broker"
     max_request_bytes: int = 65536
     memlock: bool = True
 
@@ -52,6 +65,17 @@ def parse_config(environ) -> BrokerConfig:
         raise LauncherError("invalid numeric configuration") from None
     if uid < 0 or max_bytes <= 0 or max_bytes > 65536:
         raise LauncherError("invalid UID or request bound")
+    endpoint = environ["BUBBLE_WITNESS_ENDPOINT"].strip()
+    host, sep, port_text = endpoint.rpartition(":")
+    if not sep or not host or not port_text.isdigit():
+        raise LauncherError("witness endpoint must be host:port")
+    wport = int(port_text)
+    if not (1 <= wport <= 65535):
+        raise LauncherError("witness port out of range")
+    server_name = environ.get("BUBBLE_WITNESS_SERVER_NAME", host).strip() or host
+    caller_id = environ.get("BUBBLE_BROKER_CALLER_ID", "bubble-broker").strip()
+    if not caller_id:
+        raise LauncherError("caller id must not be empty")
     memlock = environ.get("BUBBLE_BROKER_MEMLOCK", "1") not in ("0", "false", "False")
     return BrokerConfig(
         key_file=environ["BUBBLE_BROKER_KEY_FILE"].strip(),
@@ -60,9 +84,105 @@ def parse_config(environ) -> BrokerConfig:
         socket_path=environ["BUBBLE_BROKER_SOCKET"].strip(),
         allowed_uid=uid,
         callers_file=environ["BUBBLE_BROKER_CALLERS_FILE"].strip(),
+        witness_host=host,
+        witness_port=wport,
+        witness_server_name=server_name,
+        witness_ca_file=environ["BUBBLE_WITNESS_CA_FILE"].strip(),
+        witness_certfile=environ["BUBBLE_WITNESS_CERTFILE"].strip(),
+        witness_keyfile=environ["BUBBLE_WITNESS_KEYFILE"].strip(),
+        witness_anchor_file=environ["BUBBLE_WITNESS_ANCHOR_PUBLIC_FILE"].strip(),
+        caller_id=caller_id,
         max_request_bytes=max_bytes,
         memlock=memlock,
     )
+
+
+def load_anchor_public(path: str) -> HybridPublicKey:
+    target = Path(path)
+    if target.is_symlink() or not target.is_file():
+        raise LauncherError("anchor public file is missing or unsafe")
+    try:
+        raw = json.loads(target.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict) or set(raw) != {
+            "schema",
+            "classical_public_hex",
+            "pqc_public_hex",
+        }:
+            raise LauncherError("anchor public file has unexpected fields")
+        if raw["schema"] != "bubble-production-anchor-public-v1":
+            raise LauncherError("anchor public file schema is not supported")
+        return HybridPublicKey(
+            bytes.fromhex(raw["classical_public_hex"]),
+            bytes.fromhex(raw["pqc_public_hex"]),
+        )
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, TypeError, ValueError, KeyError):
+        raise LauncherError("anchor public file is invalid") from None
+
+
+def build(config: BrokerConfig):
+    import key_store
+    from audit_log import AuditLog
+    from broker_service import BrokerEngine, BrokerUnixServer
+    from witness_client import WitnessClient
+
+    keypair = key_store.load_hybrid_keypair(config.key_file)
+    callers = load_callers(config.callers_file)
+    anchor_public = load_anchor_public(config.witness_anchor_file)
+    client = WitnessClient(
+        config.witness_host,
+        config.witness_port,
+        server_name=config.witness_server_name,
+        ca_file=config.witness_ca_file,
+        certfile=config.witness_certfile,
+        keyfile=config.witness_keyfile,
+        anchor_public=anchor_public,
+        caller_id=config.caller_id,
+    )
+    audit = AuditLog(
+        config.audit_path,
+        keypair,
+        anchor=client.anchor,
+        anchor_public=anchor_public,
+    )
+    engine = BrokerEngine(
+        keypair,
+        callers,
+        audit=audit,
+        state_path=config.state_path,
+    )
+    return BrokerUnixServer(
+        engine,
+        config.socket_path,
+        allowed_uids=frozenset({config.allowed_uid}),
+        max_request_bytes=config.max_request_bytes,
+    )
+
+
+def main(environ=None) -> int:
+    import os
+    import signal
+    import threading
+
+    from witness_launcher import lock_memory
+
+    config = parse_config(dict(os.environ if environ is None else environ))
+    if config.memlock:
+        lock_memory()
+    server = build(config)
+    stop = threading.Event()
+
+    def _stop(signum, frame):
+        stop.set()
+
+    signal.signal(signal.SIGTERM, _stop)
+    signal.signal(signal.SIGINT, _stop)
+    server.start()
+    try:
+        while not stop.wait(1.0):
+            pass
+    finally:
+        server.stop()
+    return 0
 
 
 def load_callers(path: str) -> dict[str, CallerPolicy]:

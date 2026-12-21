@@ -33,6 +33,9 @@ class MetricsHTTPServer:
             server_version = "bubble-metrics"
             sys_version = ""
 
+            def version_string(self):
+                return "bubble-metrics"
+
             def log_message(self, format, *args):  # noqa: A002
                 return
 

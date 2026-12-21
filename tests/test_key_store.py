@@ -56,6 +56,12 @@ def test_key_store_refuses_overwrite_bad_mode_symlink_and_malformed(tmp_path):
         os.mkfifo(fifo)
         with pytest.raises(KS.KeyStoreError):
             KS.load_hybrid_keypair(fifo)
+    big = tmp_path / "big.key"
+    big.write_bytes(b"x" * 70000)
+    if os.name == "posix":
+        big.chmod(0o600)
+    with pytest.raises(KS.KeyStoreError):
+        KS.load_hybrid_keypair(big)
 
 
 def test_key_store_refuses_project_tree_and_bad_seeds(tmp_path, monkeypatch):

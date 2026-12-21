@@ -29,12 +29,15 @@ def test_metrics_http_serves_only_metrics_get_and_head():
         status, headers, body = _request(port)
         assert status == 200
         assert headers["Content-Type"].startswith("text/plain")
+        assert headers["Server"] == "bubble-metrics"
         assert 'broker_refusals_total{reason="bad_auth"} 1' in body.decode()
         assert _request(port, "HEAD")[2] == b""
         assert _request(port, "GET", "/")[0] == 404
         assert _request(port, "GET", "/metrics/extra")[0] == 404
         assert _request(port, "GET", "/metrics?" + "x" * 200)[0] == 404
-        assert _request(port, "POST")[0] == 405
+        status, headers, body = _request(port, "POST")
+        assert status == 405
+        assert headers["Allow"] == "GET, HEAD"
         assert _request(port, "DELETE")[0] == 405
     finally:
         server.stop()

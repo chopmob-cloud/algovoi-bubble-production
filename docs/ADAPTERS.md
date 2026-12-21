@@ -53,18 +53,21 @@ that use `broker_service.SoftwareSigner` keep the same class, re-exported from
 
 ## Stage 3 capability gate
 
-Decision D1 selects PKCS#11/SoftHSM first. The Stage 3 capability probe found
-that SoftHSM 2.6.1 supports Ed25519 (`EDDSA`, `EC-EDWARDS-KEY-PAIR-GEN`) but
-does not advertise an ML-DSA-65 mechanism, so the adapter uses a composite
-signer facade with one PKCS#11 classical key reference and a separate genuine
-ML-DSA-65 backend. The probe, versions and design decision are recorded in
+Decision D1 selects PKCS#11/SoftHSM as the first exercised backend and keeps
+cloud KMS as a first-class selectable backend under the same `SignerProvider`
+contract. The Stage 3 capability probe found that SoftHSM 2.6.1 supports
+Ed25519 (`EDDSA`, `EC-EDWARDS-KEY-PAIR-GEN`) but does not advertise an
+ML-DSA-65 mechanism, so the adapter uses a composite signer facade with one
+classical key reference and one ML-DSA-65 key reference, each selectable from
+PKCS#11 or KMS. The probe, versions and design decision are recorded in
 `docs/SIGNER-CAPABILITY.md`.
 
 ## Not yet built
 
-- The composite PKCS#11/hybrid signer adapter implementation and its contract
-  tests; the capability gate and design are recorded above.
-- KMS adapter and provider capability check for Ed25519 plus ML-DSA-65.
+- The composite PKCS#11/KMS hybrid signer adapter implementation and its
+  contract tests; the capability gate and design are recorded above.
+- Concrete cloud KMS backend implementation and capability check for Ed25519
+  plus ML-DSA-65.
 
 The remote witness client and separately operated TLS witness service are built
 and documented in `WITNESS-TRANSPORT.md`. The TLS 1.3 mutual-authentication

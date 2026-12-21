@@ -4,11 +4,21 @@ Date: 2026-12-21
 
 ## Decision D1
 
-The first concrete signer target for Stage 3 is **PKCS#11 first, using
-SoftHSM 2.6.1 in the Linux clean-room**. This keeps the capability gate and
-adapter tests exercisable without a cloud KMS account. KMS remains a later
-adapter target. This decision does not change the hybrid algorithm, the frozen
-Bubble v1.0.0 core or the ERA custody format.
+Both **PKCS#11/SoftHSM** and **cloud KMS** are supported signer backends under
+the same `SignerProvider` contract, selected by deployment configuration. D1
+records **PKCS#11/SoftHSM as the first backend** exercised in the Stage 3
+clean-room, because it can be tested without a cloud account; cloud KMS is a
+first-class second backend, not a fallback or a later substitute. The adapter
+must not hard-code one vendor.
+
+The composite facade therefore accepts either backend for each half:
+- a PKCS#11 half backed by a token session, or
+- a KMS half backed by a provider client.
+
+An operator chooses PKCS#11 or KMS per half through configuration; both paths
+must pass the same contract, capability, negative and mutation tests. This
+decision does not change the hybrid algorithm, the frozen Bubble v1.0.0 core
+or the ERA custody format.
 
 ## Probe
 
@@ -44,25 +54,26 @@ classical-only fallback. SoftHSM alone therefore cannot satisfy the hybrid
 signer contract, and the Stage 3 adapter must not claim that it does.
 
 Stage 3 will use a composite signer facade behind the existing
-`SignerProvider` boundary:
+`SignerProvider` boundary, with PKCS#11 and cloud KMS as selectable backends:
 
-- one PKCS#11 key reference for the Ed25519 half, held in the token and used
-  through a provider session that never returns private key material;
-- one ML-DSA-65 key reference for the PQC half, provided by a second backend
-  that genuinely supports ML-DSA-65 (a token that advertises it, or a KMS
-  target once selected); the software fixture may appear only in tests and
-  must be labelled as the software half, never as hardware custody;
+- one classical Ed25519 key reference and one ML-DSA-65 key reference, each
+  backed by either a PKCS#11 token or a cloud KMS provider chosen by
+  configuration;
+- the PKCS#11 backend holds keys in the token and never returns private key
+  material; the KMS backend holds opaque key identifiers and credentials only
+  inside the adapter process;
 - both halves sign the exact `sign_binding` message
   `bubble-sig-v1|bubble-production-hybrid-v1|era=0 || sha256(payload)` and the
   combined statement must verify under the pinned `HybridPublicKey`;
 - missing capability, an unhealthy or missing half, a key-reference mismatch,
   a provider timeout or a malformed half signature fails closed before any
   authority is returned;
-- no private key bytes, PKCS#11 session handles, PINs or provider credentials
-  cross the adapter boundary or enter audit records, exceptions or response
-  bodies.
+- no private key bytes, PKCS#11 session handles, PINs, KMS credentials or
+  provider tokens cross the adapter boundary or enter audit records,
+  exceptions or response bodies.
 
-The capability probe is rerun as part of the Stage 3 clean-room gate. A token
+Parity is required: the contract and negative suites run against the software
+fixture, PKCS#11/SoftHSM and a cloud KMS backend where available, and a backend
 that cannot produce both halves is refused at adapter construction with a
 capability error, not silently used for one half. Physical HSM remains optional
 and is not claimed unless a token is actually exercised.

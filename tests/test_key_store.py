@@ -33,11 +33,19 @@ def test_key_store_refuses_overwrite_bad_mode_symlink_and_malformed(tmp_path):
         with pytest.raises(KS.KeyStoreError):
             KS.load_hybrid_keypair(path)
         path.chmod(0o600)
-    if os.name == "posix":
-        link = tmp_path / "link.key"
-        link.symlink_to(path)
-        with pytest.raises(KS.KeyStoreError):
-            KS.load_hybrid_keypair(link)
+        if os.name == "posix":
+            link = tmp_path / "link.key"
+            link.symlink_to(path)
+            with pytest.raises(KS.KeyStoreError):
+                KS.load_hybrid_keypair(link)
+        hard = tmp_path / "hard.key"
+        try:
+            os.link(path, hard)
+        except OSError:
+            pass
+        else:
+            with pytest.raises(KS.KeyStoreError):
+                KS.load_hybrid_keypair(hard)
     bad = tmp_path / "bad.key"
     bad.write_text('{"schema":"bubble-production-key-v1"}', encoding="utf-8")
     bad.chmod(0o600)

@@ -10,29 +10,36 @@ import stat
 import production_common as PC
 
 SCHEMA = "bubble-production-key-v1"
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
 class KeyStoreError(ValueError):
     """Raised for unsafe key-file state or malformed key material."""
 
 
+def _inside_project(target: Path) -> bool:
+    resolved = target.resolve()
+    roots = {PROJECT_ROOT, Path.cwd().resolve()}
+    return any(resolved == root or resolved.is_relative_to(root) for root in roots)
+
+
 def _check_mode_and_path(path: Path) -> None:
     if path.is_symlink():
         raise KeyStoreError("key file must not be a symlink")
+    if _inside_project(path):
+        raise KeyStoreError("key file must not be inside the project tree")
     if not path.is_file():
         raise KeyStoreError("key file is missing")
     mode = stat.S_IMODE(path.stat().st_mode)
     if os.name == "posix" and mode & 0o077:
         raise KeyStoreError("key file must be owner-only (0600)")
-    if path.resolve().is_relative_to(Path.cwd().resolve()):
-        raise KeyStoreError("key file must not be inside the project tree")
 
 
 def save_hybrid_keypair(keypair: PC.HybridKeyPair, path: str | os.PathLike[str]) -> None:
     if not isinstance(keypair, PC.HybridKeyPair):
         raise KeyStoreError("keypair must be a HybridKeyPair")
     target = Path(path)
-    if target.is_symlink() or target.resolve().is_relative_to(Path.cwd().resolve()):
+    if target.is_symlink() or _inside_project(target):
         raise KeyStoreError("key file must be outside the project tree and not a symlink")
     if target.exists():
         raise KeyStoreError("refusing to overwrite existing key file")
@@ -51,20 +58,47 @@ def save_hybrid_keypair(keypair: PC.HybridKeyPair, path: str | os.PathLike[str])
     except OSError:
         raise KeyStoreError("cannot create owner-only key file") from None
     try:
-        os.write(fd, data)
+        view = memoryview(data)
+        while view:
+            written = os.write(fd, view)
+            if written <= 0:
+                raise KeyStoreError("short key file write")
+            view = view[written:]
         os.fsync(fd)
+    except OSError:
+        raise KeyStoreError("cannot write key file") from None
     finally:
         os.close(fd)
 
 
 def load_hybrid_keypair(path: str | os.PathLike[str]) -> PC.HybridKeyPair:
     target = Path(path)
-    _check_mode_and_path(target)
+    if target.is_symlink() or _inside_project(target):
+        raise KeyStoreError("key file must be outside the project tree and not a symlink")
     try:
-        raw = target.read_bytes()
+        fd = os.open(target, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    except OSError:
+        raise KeyStoreError("key file is missing or unsafe") from None
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+            raise KeyStoreError("key file must be a regular single-link file")
+        if os.name == "posix" and stat.S_IMODE(st.st_mode) & 0o077:
+            raise KeyStoreError("key file must be owner-only (0600)")
+        chunks = []
+        while True:
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+        raw = b"".join(chunks)
+        if len(raw) > 65536:
+            raise KeyStoreError("key file is too large")
         data = json.loads(raw.decode("utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         raise KeyStoreError("key file is unreadable or malformed") from None
+    finally:
+        os.close(fd)
     if not isinstance(data, dict) or set(data) != {
         "schema",
         "classical_seed",

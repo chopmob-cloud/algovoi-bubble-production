@@ -22,8 +22,16 @@ HSM.
   system paths, `LimitCORE=0` and `LimitMEMLOCK` for page locking.
 - Provide `ExecStart` launchers from the operator's packaging; they must build
   only the component named in their unit and read their environment file.
-  The witness launcher must start `WitnessTLSServer` with pinned certificates
-  and CRLs; the broker launcher must bind only the Unix socket.
+  The reference witness launcher is `deploy/reference/run_witness.py` with
+  `witness_launcher.py`; it requires `BUBBLE_WITNESS_KEY_FILE`,
+  `BUBBLE_WITNESS_STATE_PATH`, `BUBBLE_WITNESS_HOST`,
+  `BUBBLE_WITNESS_BROKER_HOST`, `BUBBLE_WITNESS_BIND_HOST`,
+  `BUBBLE_WITNESS_PORT`, `BUBBLE_WITNESS_CERTFILE`,
+  `BUBBLE_WITNESS_KEYFILE`, `BUBBLE_WITNESS_CLIENT_CA_FILE` and
+  `BUBBLE_WITNESS_ALLOWED_CALLERS`. The witness launcher starts
+  `WitnessTLSServer` with pinned certificates and CRLs. The broker launcher
+  configuration and caller-policy loader are in `broker_launcher.py`; the
+  broker process entrypoint must bind only the Unix socket.
 
 ## Encrypted data volume
 

@@ -2,9 +2,10 @@
 
 `witness_service.WitnessTLSServer` wraps the durable `Witness` store. This
 directory holds the systemd packaging template and operator notes for running
-it as an operationally separate service. Full reference deployment, process
-wrapper and timed drills are Stage 4 work; this template does not claim to be a
-drilled deployment.
+it as an operationally separate service. The reference launcher is
+`deploy/reference/run_witness.py` with `src/witness_launcher.py`; timed drills
+remain Stage 4 work and this template does not claim to be a drilled
+deployment.
 
 ## Separation rules
 
@@ -30,10 +31,15 @@ drilled deployment.
   paths point at mode 0600 files outside the project tree; the witness store
   lives under `/var/lib/bubble-witness`.
 
-The unit expects an operator-provided entrypoint that constructs a `Witness`
-with the operator's key and opens `WitnessTLSServer` with the configured
-certificate, key, client CA and allowlist. Do not start the service without
-that entrypoint; the module is a library boundary, not a daemon yet.
+`deploy/reference/run_witness.py` is the installed entrypoint for the unit. It
+requires these environment names, as shown in `witness.env.example`:
+`BUBBLE_WITNESS_KEY_FILE`, `BUBBLE_WITNESS_STATE_PATH`,
+`BUBBLE_WITNESS_HOST`, `BUBBLE_WITNESS_BROKER_HOST`,
+`BUBBLE_WITNESS_BIND_HOST`, `BUBBLE_WITNESS_PORT`,
+`BUBBLE_WITNESS_CERTFILE`, `BUBBLE_WITNESS_KEYFILE`,
+`BUBBLE_WITNESS_CLIENT_CA_FILE`, and `BUBBLE_WITNESS_ALLOWED_CALLERS`.
+The launcher loads the owner-only hybrid key seeds, refuses memory-lock failure
+on Linux, and stops cleanly on SIGTERM/SIGINT.
 
 ## Health and outage
 

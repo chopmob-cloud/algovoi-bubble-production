@@ -13,13 +13,19 @@ import pkcs11_backend as PB
 
 
 class FakeObject:
-    def __init__(self, point):
+    def __init__(self, point, backend=None):
         self.point = point
+        self.backend = backend
 
     def __getitem__(self, attr):
         if attr == pkcs11.Attribute.EC_POINT:
             return self.point
         raise KeyError(attr)
+
+    def sign(self, message, mechanism=None):
+        if self.backend is None:
+            raise RuntimeError("no backend")
+        return self.backend.do_sign(message)
 
 
 class FakeSession:
@@ -94,11 +100,19 @@ class FakeBackendForToken:
         self.opened = 0
         self.point = point
 
+    def do_sign(self, message):
+        self.sign_calls += 1
+        if self.sign_fail:
+            raise RuntimeError("PIN=1234 TOP-SECRET")
+        if self.signer is not None:
+            return self.signer.sign(message)
+        return self.signature
+
 
 def _backend(point=b"\x04\x20" + b"\x11" * 32, *, label="ed", obj_id=b"\x01", signer=None):
     fake = FakeBackendForToken(point, signer=signer)
-    fake.objects[(pkcs11.ObjectClass.PUBLIC_KEY, label, obj_id)] = FakeObject(point)
-    fake.objects[(pkcs11.ObjectClass.PRIVATE_KEY, label, obj_id)] = FakeObject(point)
+    fake.objects[(pkcs11.ObjectClass.PUBLIC_KEY, label, obj_id)] = FakeObject(point, fake)
+    fake.objects[(pkcs11.ObjectClass.PRIVATE_KEY, label, obj_id)] = FakeObject(point, fake)
     spec = PB.PKCS11KeySpec(
         label=label,
         object_id=obj_id,

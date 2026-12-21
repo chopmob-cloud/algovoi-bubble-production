@@ -194,9 +194,7 @@ class PKCS11TokenBackend:
         session = self._open()
         try:
             obj = self._find_object(session, spec, "PRIVATE_KEY")
-            sig = session.sign(
-                obj, message, mechanism=pkcs11.Mechanism(spec.mechanism)
-            )
+            sig = obj.sign(message, mechanism=pkcs11.Mechanism(spec.mechanism))
             if type(sig) is not bytes or not sig:
                 raise SignerAdapterError("PKCS#11 returned no signature")
             return sig

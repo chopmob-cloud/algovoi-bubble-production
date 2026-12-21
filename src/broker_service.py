@@ -571,7 +571,15 @@ class BrokerEngine:
         created_at = payload.get("created_at")
         if not _is_int(created_at):
             return self._refuse("invalid request timestamp", **base)
-        if abs(now - created_at) > self._max_clock_skew:
+        skew = abs(now - created_at)
+        if self._metrics is not None:
+            try:
+                self._metrics.set_value(
+                    "clock_skew_seconds", min(skew, 1_000_000_000_000)
+                )
+            except MetricsError:
+                pass
+        if skew > self._max_clock_skew:
             return self._refuse("stale request", **base)
         body = payload.get("body")
         if not isinstance(body, dict):

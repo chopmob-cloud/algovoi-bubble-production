@@ -21,6 +21,7 @@ py-modules = [
     "production_common",
     "signer_adapter",
     "composite_signer",
+    "pkcs11_backend",
     "transport_tls",
     "witness_client",
     "witness_service",

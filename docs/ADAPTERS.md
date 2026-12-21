@@ -75,9 +75,9 @@ without leaking provider errors or handles. Contract tests are in
 
 ## Not yet built
 
-- Concrete PKCS#11 session backend (`SigningBackend` over a token library) and
-  concrete cloud KMS client backend, plus their real-token and live-provider
-  capability checks.
+- Concrete cloud KMS client backend and live-provider capability checks.
+- Real SoftHSM exercise of `PKCS11TokenBackend` in the Linux clean-room; local
+  tests currently use a fake token library.
 - Clean-room, mutation and red-team gates for the Stage 3 signer slice; the
   current facade tests use local fake backends only.
 

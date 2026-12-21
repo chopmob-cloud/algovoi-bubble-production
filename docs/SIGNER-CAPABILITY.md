@@ -83,7 +83,11 @@ and is not claimed unless a token is actually exercised.
 - `src/composite_signer.py`: `CompositeHybridSigner`, `SigningHalf`,
   `SigningBackend`, `PKCS11SigningHalf` and `KmsSigningHalf`; contract tests
   in `tests/test_composite_signer.py`.
-- Local Windows suite: 201 passed, 2 skipped.
+- `src/pkcs11_backend.py`: `PKCS11TokenBackend` over a token library with
+  pinned key references, CKA_ID/label lookup, Ed25519 EdDSA signing and
+  fail-closed capability checks; fake-library tests in
+  `tests/test_pkcs11_backend.py`.
+- Local Windows suite: 208 passed, 2 skipped.
 
 ## Next build steps
 

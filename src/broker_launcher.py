@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import ipaddress
 import json
 from pathlib import Path
 
@@ -93,6 +94,23 @@ def parse_config(environ) -> BrokerConfig:
         raise LauncherError("witness port out of range")
     if host in ("*", "0.0.0.0", "::"):
         raise LauncherError("wildcard witness endpoints are not allowed")
+    if endpoint.startswith("["):
+        try:
+            addr = ipaddress.IPv6Address(host)
+        except ValueError:
+            raise LauncherError("bracketed endpoint must be an IPv6 address") from None
+        if addr.is_unspecified:
+            raise LauncherError("wildcard witness endpoints are not allowed")
+        host = str(addr)
+    else:
+        try:
+            addr = ipaddress.ip_address(host)
+        except ValueError:
+            pass
+        else:
+            if addr.is_unspecified:
+                raise LauncherError("wildcard witness endpoints are not allowed")
+            host = str(addr)
     if any(ch.isspace() for ch in host):
         raise LauncherError("witness host must not contain whitespace")
     server_name = environ.get("BUBBLE_WITNESS_SERVER_NAME", host).strip() or host

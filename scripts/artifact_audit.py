@@ -12,8 +12,8 @@ import zipfile
 from pathlib import Path
 
 LOCAL_PATH_RE = re.compile(
-    rb"(?i)(?:(?<![A-Za-z0-9])[A-Za-z]:[\\/]|/c/algo|/C:/|/home/|/root/|/tmp/|"
-    rb"\\\\[A-Za-z0-9_.-]+\\[A-Za-z0-9_.$-]+\\|file:///|~[/\\]\.|"
+    rb"(?i)(?:(?<![A-Za-z0-9])[A-Za-z]:[\\/]|/(?:c/algo|C:|home|root|tmp|opt|srv|mnt|usr|etc|var|workspace)/|"
+    rb"\\\\[A-Za-z0-9_.-]+\\[A-Za-z0-9_.$-]+|file:///|~/|"
     rb"Users[\\/]+[A-Za-z0-9_.-]+|AppData)"
 )
 PRIVATE_KEY_RE = re.compile(
@@ -38,7 +38,7 @@ def _scan(name: str, data: bytes, failures: list[str]) -> None:
         if part in lowered:
             failures.append(f"forbidden path in artefact: {lowered}")
             break
-    match = LOCAL_PATH_RE.search(data)
+    match = LOCAL_PATH_RE.search(name.encode("utf-8", "replace")) or LOCAL_PATH_RE.search(data)
     if match:
         failures.append(f"local path marker in {lowered}: {match.group(0)!r}")
     match = PRIVATE_KEY_RE.search(data)
@@ -64,9 +64,11 @@ def audit(directory: Path) -> list[str]:
         if not names:
             failures.append("wheel is empty")
         _scan_text("wheel-comment", archive.comment, failures)
+        _scan_text("wheel-raw", wheels[0].read_bytes(), failures)
         for info in archive.infolist():
             _scan("wheel-member:" + info.filename, b"", failures)
             _scan_text("wheel-member-comment:" + info.filename, info.comment, failures)
+            _scan_text("wheel-member-extra:" + info.filename, info.extra, failures)
             if info.filename.endswith("/"):
                 continue
             _scan_text("wheel-member:" + info.filename, archive.read(info.filename), failures)
@@ -90,6 +92,7 @@ def audit(directory: Path) -> list[str]:
     # Scan the raw decompressed sdist tar headers and payload too, so PAX/GNU
     # metadata or any member not requested above cannot hide a marker.
     raw = sdists[0].read_bytes()
+    _scan_text("sdist-gzip-header", raw[:4096], failures)
     try:
         uncompressed = gzip.decompress(raw)
     except OSError:

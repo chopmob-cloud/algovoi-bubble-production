@@ -81,6 +81,35 @@ def test_load_callers_round_trip_and_refuses_unsafe_entries(tmp_path):
         BL.load_callers(str(tmp_path / "missing.json"))
 
 
+def test_anchor_public_loader_and_endpoint_validation(tmp_path):
+    kp = PC.HybridKeyPair.generate()
+    anchor = tmp_path / "anchor.json"
+    anchor.write_text(
+        json.dumps(
+            {
+                "schema": "bubble-production-anchor-public-v1",
+                "classical_public_hex": kp.public.classical.hex(),
+                "pqc_public_hex": kp.public.pqc.hex(),
+            }
+        ),
+        encoding="utf-8",
+    )
+    loaded = BL.load_anchor_public(str(anchor))
+    assert loaded.classical == kp.public.classical
+    assert loaded.pqc == kp.public.pqc
+    for bad_text in ("not json", json.dumps({"schema": "wrong"}), "{}"):
+        anchor.write_text(bad_text, encoding="utf-8")
+        with pytest.raises(BL.LauncherError):
+            BL.load_anchor_public(str(anchor))
+    with pytest.raises(BL.LauncherError):
+        BL.load_anchor_public(str(tmp_path / "missing.json"))
+    for endpoint in ("no-port", "host:0", "host:70000", ":8443", "host:abc"):
+        bad = dict(BASE)
+        bad["BUBBLE_WITNESS_ENDPOINT"] = endpoint
+        with pytest.raises(BL.LauncherError):
+            BL.parse_config(bad)
+
+
 def test_broker_env_example_is_accepted():
     from pathlib import Path
 

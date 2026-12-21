@@ -99,6 +99,7 @@ with `anchor_public=witness.public`.
 The reference packaging is in `deploy/witness/`. It runs the service under a
 dedicated account, with its own state directory and key material, no broker
 credentials, a read-only root, no new privileges and network access limited to
-the broker caller. The unit is a packaging template; full process wrapper,
-provisioning and timed drills are Stage 4 work. The wording is "operationally
-separate", not "independent", unless a third party operates the host.
+the broker caller. The unit ships `deploy/reference/run_witness.py` (with
+`src/witness_launcher.py`); provisioning and timed drills remain Stage 4
+work. The wording is "operationally separate", not "independent", unless a
+third party operates the host.

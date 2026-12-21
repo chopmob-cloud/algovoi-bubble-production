@@ -42,8 +42,8 @@ SystemCallArchitectures=native
 LimitCORE=0
 LimitMEMLOCK=67108864
 ReadWritePaths=/var/lib/bubble-witness
-# Replace with the operator launcher that constructs Witness and starts
-# witness_service.WitnessTLSServer from /etc/bubble-witness/witness.env.
+# Starts Witness and witness_service.WitnessTLSServer from the environment
+# file using the shipped reference launcher.
 ExecStart=/opt/bubble-witness/run_witness.py
 Restart=on-failure
 RestartSec=2

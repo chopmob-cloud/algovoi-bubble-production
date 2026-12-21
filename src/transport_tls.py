@@ -18,6 +18,7 @@ from typing import Any
 
 import sats_canon
 from broker_client import BrokerAuthError, BrokerClientError, MAX_RESPONSE_BYTES
+from tls_revocation import TLSRevocationError, TLSRevocationPolicy
 from broker_service import (
     BrokerEngine,
     BrokerError,
@@ -180,6 +181,7 @@ class BrokerTLSClientTransport:
         certfile: str | os.PathLike[str],
         keyfile: str | os.PathLike[str],
         timeout: float = 5.0,
+        revocation: TLSRevocationPolicy | None = None,
     ) -> None:
         self._host = _require_exact_str(host, "host")
         self._port = _require_port(port, "port", allow_zero=False)
@@ -202,6 +204,18 @@ class BrokerTLSClientTransport:
             context.load_cert_chain(cert_path, key_path)
         except (OSError, ssl.SSLError, ValueError) as exc:
             raise BrokerTLSConfigError("TLS client configuration failed") from exc
+        try:
+            if revocation is not None and type(revocation) is not TLSRevocationPolicy:
+                raise TLSRevocationError("revocation must be a TLSRevocationPolicy")
+            self._revocation = (
+                TLSRevocationPolicy.for_ca_file(ca_path)
+                if revocation is None
+                else revocation
+            )
+        except TLSRevocationError as exc:
+            raise BrokerTLSConfigError(
+                "TLS client revocation configuration failed"
+            ) from exc
         self._context = context
 
     def exchange(self, request: dict[str, Any]) -> dict[str, Any]:
@@ -216,6 +230,9 @@ class BrokerTLSClientTransport:
                     raw, server_hostname=self._server_name
                 ) as tls:
                     tls.settimeout(_remaining_timeout(deadline))
+                    self._revocation.check_peer_certificate(
+                        tls.getpeercert(binary_form=True)
+                    )
                     tls.sendall(data)
                     chunks = []
                     total = 0
@@ -229,7 +246,7 @@ class BrokerTLSClientTransport:
                         if b"\n" in chunk:
                             break
                     raw_response = b"".join(chunks)
-        except (OSError, ssl.SSLError, TimeoutError) as exc:
+        except (OSError, ssl.SSLError, TimeoutError, TLSRevocationError) as exc:
             raise BrokerClientError("broker TLS transport failed") from exc
         return _decode_response(raw_response)
 
@@ -249,6 +266,7 @@ class BrokerTLSServer:
         max_request_bytes: int = MAX_REQUEST_BYTES,
         request_timeout: float = 5.0,
         max_connections: int = 16,
+        revocation: TLSRevocationPolicy | None = None,
     ) -> None:
         if not isinstance(engine, BrokerEngine):
             raise BrokerPolicyError("engine must be a BrokerEngine")
@@ -275,6 +293,18 @@ class BrokerTLSServer:
             context.load_cert_chain(cert_path, key_path)
         except (OSError, ssl.SSLError, ValueError) as exc:
             raise BrokerTLSConfigError("TLS server configuration failed") from exc
+        try:
+            if revocation is not None and type(revocation) is not TLSRevocationPolicy:
+                raise TLSRevocationError("revocation must be a TLSRevocationPolicy")
+            self._revocation = (
+                TLSRevocationPolicy.for_ca_file(client_ca_path)
+                if revocation is None
+                else revocation
+            )
+        except TLSRevocationError as exc:
+            raise BrokerTLSConfigError(
+                "TLS server revocation configuration failed"
+            ) from exc
         self._context = context
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -297,6 +327,9 @@ class BrokerTLSServer:
             conn.settimeout(_remaining_timeout(deadline))
             with self._context.wrap_socket(conn, server_side=True) as tls:
                 tls.settimeout(_remaining_timeout(deadline))
+                self._revocation.check_peer_certificate(
+                    tls.getpeercert(binary_form=True)
+                )
                 peer_common_name = _peer_common_name(tls)
                 if peer_common_name is None:
                     return

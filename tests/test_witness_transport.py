@@ -45,6 +45,25 @@ def _write_cert(path: Path, cert) -> None:
     path.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
 
 
+def _write_crl(path: Path, ca_key, ca_cert, revoked=()) -> None:
+    now = datetime.now(timezone.utc)
+    builder = (
+        x509.CertificateRevocationListBuilder()
+        .issuer_name(ca_cert.subject)
+        .last_update(now - timedelta(minutes=1))
+        .next_update(now + timedelta(days=1))
+    )
+    for serial in revoked:
+        builder = builder.add_revoked_certificate(
+            x509.RevokedCertificateBuilder()
+            .serial_number(serial)
+            .revocation_date(now)
+            .build()
+        )
+    crl = builder.sign(ca_key, hashes.SHA256())
+    path.write_bytes(crl.public_bytes(serialization.Encoding.PEM))
+
+
 def _issue_ca(common_name: str):
     key = ec.generate_private_key(ec.SECP256R1())
     now = datetime.now(timezone.utc)
@@ -213,7 +232,25 @@ def _pki(tmp_path: Path):
         if key is not None:
             _write_private_key(path, key)
         paths[name] = path
+    _write_private_key(tmp_path / "ca.key", ca_key)
+    paths["ca_key"] = tmp_path / "ca.key"
+    _write_crl(tmp_path / "ca.pem.crl", ca_key, ca_cert)
+    _write_crl(tmp_path / "rogue-ca.pem.crl", rogue_ca_key, rogue_ca_cert)
     return paths
+
+
+def _revoke_peer_in_crl(pki, cert_path) -> None:
+    ca_key = serialization.load_pem_private_key(
+        Path(pki["ca_key"]).read_bytes(), password=None
+    )
+    ca_cert = x509.load_pem_x509_certificate(Path(pki["ca_cert"]).read_bytes())
+    peer_cert = x509.load_pem_x509_certificate(Path(cert_path).read_bytes())
+    _write_crl(
+        Path(str(pki["ca_cert"]) + ".crl"),
+        ca_key,
+        ca_cert,
+        (peer_cert.serial_number,),
+    )
 
 
 def _witness(tmp_path: Path):
@@ -908,3 +945,45 @@ def test_witness_server_stop_is_idempotent_and_port_is_ephemeral(tmp_path):
         server.start()
     server.stop()
     server.stop()
+
+
+def test_witness_client_refuses_revoked_server_certificate(tmp_path):
+    pki = _pki(tmp_path)
+    witness = _witness(tmp_path)
+    _revoke_peer_in_crl(pki, pki["server_cert"])
+    server = _server(witness, pki)
+    server.start()
+    try:
+        client = _client(pki, server.port, witness.public)
+        with pytest.raises(WC.WitnessClientError):
+            client.anchor("broker-audit", 1, D1)
+        assert witness.head("broker-audit") is None
+    finally:
+        server.stop()
+
+
+def test_witness_server_refuses_revoked_client_certificate(tmp_path):
+    pki = _pki(tmp_path)
+    witness = _witness(tmp_path)
+    _revoke_peer_in_crl(pki, pki["client_cert"])
+    server = _server(witness, pki)
+    server.start()
+    try:
+        client = _client(pki, server.port, witness.public)
+        with pytest.raises(WC.WitnessClientError):
+            client.anchor("broker-audit", 1, D1)
+        assert witness.head("broker-audit") is None
+    finally:
+        server.stop()
+
+
+def test_witness_transport_requires_revocation_policy(tmp_path):
+    pki = _pki(tmp_path)
+    witness = _witness(tmp_path)
+    Path(str(pki["ca_cert"]) + ".crl").unlink()
+    with pytest.raises(WC.WitnessClientError):
+        _client(pki, 443, witness.public)
+    with pytest.raises(WS.WitnessServiceError):
+        _server(witness, pki)
+    with pytest.raises(WC.WitnessClientError):
+        _client(pki, 443, witness.public, revocation=object())

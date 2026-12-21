@@ -47,6 +47,25 @@ def _write_cert(path: Path, cert) -> None:
     path.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
 
 
+def _write_crl(path: Path, ca_key, ca_cert, revoked=()) -> None:
+    now = datetime.now(timezone.utc)
+    builder = (
+        x509.CertificateRevocationListBuilder()
+        .issuer_name(ca_cert.subject)
+        .last_update(now - timedelta(minutes=1))
+        .next_update(now + timedelta(days=1))
+    )
+    for serial in revoked:
+        builder = builder.add_revoked_certificate(
+            x509.RevokedCertificateBuilder()
+            .serial_number(serial)
+            .revocation_date(now)
+            .build()
+        )
+    crl = builder.sign(ca_key, hashes.SHA256())
+    path.write_bytes(crl.public_bytes(serialization.Encoding.PEM))
+
+
 def _issue_ca(common_name: str):
     key = ec.generate_private_key(ec.SECP256R1())
     now = datetime.now(timezone.utc)
@@ -219,6 +238,7 @@ def _pki(tmp_path: Path):
     }
     _write_cert(paths["ca_cert"], ca_cert)
     _write_private_key(paths["ca_key"], ca_key)
+    _write_crl(tmp_path / "ca.pem.crl", ca_key, ca_cert)
     _write_cert(paths["server_cert"], server_cert)
     _write_private_key(paths["server_key"], server_key)
     _write_cert(paths["client_cert"], client_cert)
@@ -226,6 +246,7 @@ def _pki(tmp_path: Path):
     _write_cert(paths["client_b_cert"], client_b_cert)
     _write_private_key(paths["client_b_key"], client_b_key)
     _write_cert(paths["rogue_ca_cert"], rogue_ca_cert)
+    _write_crl(tmp_path / "rogue-ca.pem.crl", rogue_ca_key, rogue_ca_cert)
     _write_cert(paths["rogue_client_cert"], rogue_client_cert)
     _write_private_key(paths["rogue_client_key"], rogue_client_key)
     _write_cert(paths["wrong_eku_client_cert"], wrong_eku_client_cert)
@@ -322,6 +343,20 @@ def _raw_tls_attempt(
                 return tls.recv(65536)
     except (ssl.SSLError, OSError):
         return b""
+
+
+def _revoke_peer_in_crl(pki, cert_path) -> None:
+    ca_key = serialization.load_pem_private_key(
+        Path(pki["ca_key"]).read_bytes(), password=None
+    )
+    ca_cert = x509.load_pem_x509_certificate(Path(pki["ca_cert"]).read_bytes())
+    peer_cert = x509.load_pem_x509_certificate(Path(cert_path).read_bytes())
+    _write_crl(
+        Path(str(pki["ca_cert"]) + ".crl"),
+        ca_key,
+        ca_cert,
+        (peer_cert.serial_number,),
+    )
 
 
 def _server(engine, pki, **kwargs):
@@ -514,8 +549,9 @@ def test_tls_client_refuses_untrusted_server_ca(tmp_path):
             certfile=pki["client_cert"],
             keyfile=pki["client_key"],
         )
-        with pytest.raises(BC.BrokerClientError):
+        with pytest.raises(BC.BrokerClientError) as excinfo:
             transport.exchange(_signed_request(caller_key))
+        assert isinstance(excinfo.value.__cause__, ssl.SSLCertVerificationError)
         assert audit.verify() == []
     finally:
         server.stop()
@@ -1253,6 +1289,89 @@ def _trickle_tls_responder(pki, payload: bytes, *, interval: float):
     thread = threading.Thread(target=run, daemon=True)
     thread.start()
     return port, thread, errors
+
+
+def test_tls_client_refuses_revoked_server_certificate(tmp_path):
+    pki = _pki(tmp_path)
+    engine, broker_key, caller_key, audit = _engine(tmp_path)
+    _revoke_peer_in_crl(pki, pki["server_cert"])
+    server = _server(engine, pki)
+    server.start()
+    try:
+        transport = TT.BrokerTLSClientTransport(
+            "127.0.0.1",
+            server.port,
+            ca_file=pki["ca_cert"],
+            certfile=pki["client_cert"],
+            keyfile=pki["client_key"],
+        )
+        client = BC.BrokerClient(
+            caller_id="app-a",
+            caller_keypair=caller_key,
+            broker_public=broker_key.public,
+            pinned_fingerprint=BS.key_fingerprint(broker_key.public),
+            transport=transport,
+            clock=lambda: NOW,
+        )
+        with pytest.raises(BC.BrokerClientError):
+            client.request("health", key_id="k1", body={})
+        assert audit.verify() == []
+    finally:
+        server.stop()
+
+
+def test_tls_server_refuses_revoked_client_certificate(tmp_path):
+    pki = _pki(tmp_path)
+    engine, broker_key, caller_key, audit = _engine(tmp_path)
+    _revoke_peer_in_crl(pki, pki["client_cert"])
+    server = _server(engine, pki)
+    server.start()
+    try:
+        transport = TT.BrokerTLSClientTransport(
+            "127.0.0.1",
+            server.port,
+            ca_file=pki["ca_cert"],
+            certfile=pki["client_cert"],
+            keyfile=pki["client_key"],
+        )
+        client = BC.BrokerClient(
+            caller_id="app-a",
+            caller_keypair=caller_key,
+            broker_public=broker_key.public,
+            pinned_fingerprint=BS.key_fingerprint(broker_key.public),
+            transport=transport,
+            clock=lambda: NOW,
+        )
+        with pytest.raises(BC.BrokerClientError):
+            client.request("health", key_id="k1", body={})
+        assert audit.verify() == []
+    finally:
+        server.stop()
+
+
+def test_tls_transport_requires_and_validates_revocation_policy(tmp_path):
+    pki = _pki(tmp_path)
+    engine, _broker_key, _caller_key, _audit = _engine(tmp_path)
+    Path(str(pki["ca_cert"]) + ".crl").unlink()
+    with pytest.raises(TT.BrokerTLSConfigError):
+        TT.BrokerTLSClientTransport(
+            "127.0.0.1",
+            443,
+            ca_file=pki["ca_cert"],
+            certfile=pki["client_cert"],
+            keyfile=pki["client_key"],
+        )
+    with pytest.raises(TT.BrokerTLSConfigError):
+        _server(engine, pki)
+    with pytest.raises(TT.BrokerTLSConfigError):
+        TT.BrokerTLSClientTransport(
+            "127.0.0.1",
+            443,
+            ca_file=pki["ca_cert"],
+            certfile=pki["client_cert"],
+            keyfile=pki["client_key"],
+            revocation=object(),  # type: ignore[arg-type]
+        )
 
 
 def test_tls_client_enforces_total_exchange_deadline(tmp_path):

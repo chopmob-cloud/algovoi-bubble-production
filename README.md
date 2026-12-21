@@ -87,9 +87,9 @@ tree at `C:/algo/bubble-v091/src` here).
     broker channel with server and client certificate verification, CA,
     EKU/expiry, server name/SAN checks, exact client Common Name matching the
     signed caller id, disabled session tickets, total exchange/request
-    deadlines, bounded request/response framing, serialised engine calls and
-    owner-only private key files on POSIX. See `docs/TRANSPORT-TLS.md`;
-    CRL/OCSP revocation is not yet implemented.
+    deadlines, bounded request/response framing, serialised engine calls,
+    owner-only private key files on POSIX, mandatory fresh CRL checks and
+    optional fail-closed OCSP checks. See `docs/TRANSPORT-TLS.md`.
 11. **Remote witness client and TLS service** (`witness_client.py`,
     `witness_service.py`) — a TLS 1.3 mutual-authentication witness channel
     that wraps the durable `Witness` store, pins the witness public key,
@@ -122,9 +122,10 @@ tree at `C:/algo/bubble-v091/src` here).
 - The production profile validates declarations. Reachability booleans,
   topology, provider kind and file modes are not live probes; deployment
   preflight must observe them. The broker Unix transport requires `AF_UNIX`
-  (POSIX); the TLS transport does not implement CRL/OCSP revocation and its
-  POSIX owner-only key file check is skipped on Windows. The software signer
-  and in-process witness are test seams, not production assurance.
+  (POSIX); the TLS transports require a fresh CRL for each peer CA on every
+  handshake and support optional fail-closed OCSP; the POSIX owner-only key
+  file check is skipped on Windows. The software signer and in-process witness
+  are test seams, not production assurance.
 - Rotation retirement does not erase old shares. Old ciphertext remains
   readable with the old root until re-sealed and the old shares are destroyed
   through the existing independent destruction path.
@@ -147,9 +148,9 @@ bubble-production-check --profile examples/production-profile.json \
   --topology examples/production-topology.json --json
 ```
 
-Expected on Windows: 169 tests pass with 2 skipped (`AF_UNIX` unavailable and
+Expected on Windows: 185 tests pass with 2 skipped (`AF_UNIX` unavailable and
 the POSIX-only private key mode test); the Linux clean-room gate runs both
-skipped paths. The mutation check catches all 185 listed guards and restores
+skipped paths. The mutation check catches all 204 listed guards and restores
 every source file with a matching SHA-256; the wheel builds locally and
 exposes the `bubble-production-check` console script.
 

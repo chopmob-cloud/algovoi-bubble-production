@@ -15,6 +15,7 @@ from typing import Any
 
 import sats_canon
 from witness import Witness, WitnessError
+from tls_revocation import TLSRevocationError, TLSRevocationPolicy
 
 WITNESS_RPC_SCHEMA = "bubble-production-witness-rpc-v1"
 MAX_WITNESS_REQUEST_BYTES = 4096
@@ -208,6 +209,7 @@ class WitnessTLSServer:
         max_request_bytes: int = MAX_WITNESS_REQUEST_BYTES,
         request_timeout: float = 5.0,
         max_connections: int = 16,
+        revocation: TLSRevocationPolicy | None = None,
     ) -> None:
         if not isinstance(witness, Witness):
             raise WitnessServiceError("witness must be a Witness")
@@ -250,6 +252,18 @@ class WitnessTLSServer:
             context.load_cert_chain(cert_path, key_path)
         except (OSError, ssl.SSLError, ValueError) as exc:
             raise WitnessServiceError("witness TLS server configuration failed") from exc
+        try:
+            if revocation is not None and type(revocation) is not TLSRevocationPolicy:
+                raise TLSRevocationError("revocation must be a TLSRevocationPolicy")
+            self._revocation = (
+                TLSRevocationPolicy.for_ca_file(client_ca_path)
+                if revocation is None
+                else revocation
+            )
+        except TLSRevocationError as exc:
+            raise WitnessServiceError(
+                "witness TLS server revocation configuration failed"
+            ) from exc
         self._context = context
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -286,6 +300,9 @@ class WitnessTLSServer:
             conn.settimeout(_remaining_timeout(deadline))
             with self._context.wrap_socket(conn, server_side=True) as tls:
                 tls.settimeout(_remaining_timeout(deadline))
+                self._revocation.check_peer_certificate(
+                    tls.getpeercert(binary_form=True)
+                )
                 peer_common_name = _peer_common_name(tls)
                 if peer_common_name is None:
                     return

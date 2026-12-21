@@ -15,6 +15,7 @@ from typing import Any
 import sats_canon
 from production_common import HybridPublicKey
 from witness import WitnessError, verify_receipt
+from tls_revocation import TLSRevocationError, TLSRevocationPolicy
 
 WITNESS_RPC_SCHEMA = "bubble-production-witness-rpc-v1"
 MAX_WITNESS_RESPONSE_BYTES = 32768
@@ -155,6 +156,7 @@ class WitnessClient:
         anchor_public: HybridPublicKey,
         caller_id: str,
         timeout: float = 5.0,
+        revocation: TLSRevocationPolicy | None = None,
     ) -> None:
         self._host = _require_exact_str(host, "host")
         self._port = _require_port(port, "port")
@@ -181,6 +183,18 @@ class WitnessClient:
             context.load_cert_chain(cert_path, key_path)
         except (OSError, ssl.SSLError, ValueError) as exc:
             raise WitnessClientError("witness TLS client configuration failed") from exc
+        try:
+            if revocation is not None and type(revocation) is not TLSRevocationPolicy:
+                raise TLSRevocationError("revocation must be a TLSRevocationPolicy")
+            self._revocation = (
+                TLSRevocationPolicy.for_ca_file(ca_path)
+                if revocation is None
+                else revocation
+            )
+        except TLSRevocationError as exc:
+            raise WitnessClientError(
+                "witness TLS client revocation configuration failed"
+            ) from exc
         self._context = context
 
     @property
@@ -199,6 +213,9 @@ class WitnessClient:
                     raw, server_hostname=self._server_name
                 ) as tls:
                     tls.settimeout(_remaining_timeout(deadline))
+                    self._revocation.check_peer_certificate(
+                        tls.getpeercert(binary_form=True)
+                    )
                     tls.sendall(data)
                     chunks = []
                     total = 0
@@ -212,7 +229,7 @@ class WitnessClient:
                         if b"\n" in chunk:
                             break
                     raw_response = b"".join(chunks)
-        except (OSError, ssl.SSLError, TimeoutError) as exc:
+        except (OSError, ssl.SSLError, TimeoutError, TLSRevocationError) as exc:
             raise WitnessClientError("witness TLS transport failed") from exc
         return _decode_response(raw_response)
 

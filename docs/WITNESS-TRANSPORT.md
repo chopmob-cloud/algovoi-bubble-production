@@ -23,6 +23,14 @@ plaintext fallback and no shared broker endpoint.
 - Private key files must be owner-only on POSIX; configuration values are
   type- and range-checked and refuse booleans, control characters and
   non-finite timeouts.
+- Every handshake performs the mandatory CRL check from `tls_revocation.py`,
+  using an explicit `revocation=TLSRevocationPolicy(...)` or the sibling file
+  `<ca-file>.crl`, and optionally a fail-closed OCSP check when `ocsp_url` is
+  configured. The CRL is verified against the trusted CA, checked for
+  freshness and checked for the peer serial; the OCSP response must be
+  `SUCCESSFUL`, bind the peer serial, have a fresh validity window, be signed
+  by the issuer CA key and return `GOOD`. Missing, malformed, stale, revoked or
+  failed OCSP data closes the channel and never falls back to the CRL result.
 
 ## Protocol
 
@@ -75,11 +83,16 @@ with `anchor_public=witness.public`.
 - Server concurrency is bounded by `max_connections` (default 16, maximum 128)
   and witness operations are serialised inside the service; `Witness` also
   holds its own cross-process file lock and reloads state before each call.
-- No CRL/OCSP revocation check yet. The certificate chain is checked for CA,
-  EKU, expiry and name/SAN only; transport revocation is the next slice. Do not
-  claim revocation support for this channel.
+- Mandatory CRL revocation checking and optional OCSP checking are configured
+  as described above for both client and service. A missing or expired CRL
+  stops the handshake. Delegated OCSP responder certificates are not accepted;
+  the responder must sign with the issuer CA key. HTTPS responder connections
+  use the platform trust store.
 - No remote attestation and no history retention. Host separation is declared
   in the `Witness` constructor and enforced by deployment, not proved by TLS.
+- Leaf certificate, key and CA rotation requires restarting the witness
+  service; CRL files are reread per handshake and OCSP is queried per
+  handshake. See `docs/TRANSPORT-TLS.md` for the shared lifecycle rules.
 
 ## Separately operated service
 

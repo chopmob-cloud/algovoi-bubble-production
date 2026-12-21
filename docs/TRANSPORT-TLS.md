@@ -35,6 +35,31 @@ re-applied before connect, TLS handshake, each read and the response send, so
 a slow-trickle peer cannot keep a connection or a `max_connections` slot alive
 past the deadline.
 
+## Revocation
+
+`tls_revocation.py` performs a mandatory CRL check on every TLS handshake in
+both directions (client checking the server certificate, server checking the
+client certificate). Without an explicit `revocation=TLSRevocationPolicy(...)`,
+the transport uses the sibling file `<ca-file>.crl` and verifies it with the
+CA certificate in the CA file. An explicit policy can be supplied instead.
+
+CRL checking fails closed on a missing, empty, unreadable or malformed CRL,
+an issuer that does not match the peer certificate, a signature that does not
+validate under the trusted issuer, a stale `nextUpdate`, a future `lastUpdate`,
+or a revoked peer serial. The CRL file is reread on each handshake, so an
+atomic CRL replacement takes effect on the next connection without restarting
+the listener.
+
+OCSP is optional and configured with `ocsp_url` on the policy. When configured,
+a signed request is posted to the responder over HTTP or HTTPS with a total
+deadline and bounded response; the response must be `SUCCESSFUL`, bind the peer
+serial, have a fresh `thisUpdate`/`nextUpdate` window, carry a valid responder
+signature under the trusted issuer key, and return `GOOD`. `REVOKED`, `UNKNOWN`,
+malformed data, non-200 HTTP status, timeout, network failure or a bad signature
+fails closed and never falls back to the CRL result. Delegated OCSP responder
+certificates are not accepted in this slice; the responder must sign with the
+issuer CA key. HTTPS responder connections use the platform trust store.
+
 ## Use
 
 ```python
@@ -73,7 +98,24 @@ response = client.request("health", key_id="k1", body={})
 The client certificate Common Name must equal the signed request `caller_id`
 (for example `app-a`). A deployment profile using `broker.transport: tls` with
 `broker.authentication: mtls` or `signed_request` names the same policy; the
-transport enforces both a client certificate and signed requests.
+transport enforces both a client certificate and signed requests. The CA files
+must have a fresh CRL at `<ca-file>.crl` unless an explicit `revocation`
+policy is passed. For example, place `/etc/algovoi/broker/server-ca.pem.crl`
+beside `/etc/algovoi/broker/server-ca.pem` and
+`/etc/algovoi/broker/client-ca.pem.crl` beside the client CA file.
+
+## Certificate lifecycle
+
+Leaf certificates, private keys and CA files are loaded when the client or
+server is constructed. Rotate a server leaf/key or CA by replacing the files
+and restarting the listener; rotate a client leaf/key under the same CA by
+replacing the client files, because the next connection loads them from the
+client configuration. CRLs are reread per handshake, so replacing the CRL file
+atomically does not require a restart; keep `nextUpdate` in the future and do
+not let an expired or missing CRL sit in place. An OCSP policy is queried per
+handshake. Never rely on a stale listener after an unplanned CA or leaf
+compromise: rotate the affected files, restart the listeners and publish a CRL
+that revokes the old serial.
 
 ## Refusals covered by tests
 
@@ -86,6 +128,11 @@ transport enforces both a client certificate and signed requests.
 - TLS 1.2 clients and TLS 1.2-only servers;
 - server certificate with wrong name/SAN, untrusted server CA, expired server
   certificate or client-only EKU;
+- revoked client or server certificate, missing/empty/malformed/stale/
+  future-dated/wrong-issuer/badly-signed CRL, CRL rotation and CRL reload;
+- optional OCSP `GOOD`, `REVOKED`, `UNKNOWN`, malformed response, non-success
+  status, wrong serial, stale/future window, invalid responder signature,
+  non-200 HTTP status, timeout and network failure;
 - substituted broker signing key over a valid TLS channel;
 - replayed signed request over a new TLS connection;
 - oversized request and oversized/malformed/empty broker response;
@@ -96,16 +143,21 @@ transport enforces both a client certificate and signed requests.
 
 ## Limits
 
-- Certificate revocation (CRL) and OCSP checking are not implemented in this
-  slice. Trust is withdrawn by reissuing the CA/certificate configuration;
-  revocation checking is a deployment gap to close before production use.
+- Revocation requires a fresh CRL for the configured CA on every handshake;
+  there is no opt-out flag in the transport. If no explicit policy is passed,
+  the CRL path is the CA file path plus `.crl`, so a deployment that forgets to
+  provision that file fails closed at startup and handshake rather than
+  skipping revocation. OCSP is optional and never replaces the CRL requirement.
 - Transport-level TLS refusals close the connection before `BrokerEngine` is
   called, so they do not write broker audit records; deployment monitoring must
   observe TLS listener/handshake failures separately.
 - On Windows the POSIX owner-only key file mode check is not enforced; the
   clean-room Linux gate exercises it.
-- Server certificate rotation requires restarting `BrokerTLSServer`; client
-  certificate rotation under the same CA is accepted on the next connection.
+- Server certificate/key and CA rotation require restarting the broker or
+  witness server; client leaf/key rotation under the same CA is accepted when
+  the new client files are loaded at construction. CRL files are reread per
+  handshake; OCSP is queried per handshake. A live listener does not hot-reload
+  its leaf certificate, private key or CA file.
 - The server serialises broker engine calls with a lock, preserving the
   engine's single-request semantics; TLS handshakes are handled concurrently up
   to `max_connections` (16 by default, maximum 128).

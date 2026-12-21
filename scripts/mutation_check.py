@@ -1300,6 +1300,144 @@ MUTATIONS.extend(
     ]
 )
 
+MUTATIONS.extend(
+    [
+        {
+            "id": "revocation-skip-revoked-serial",
+            "file": "src/tls_revocation.py",
+            "old": "        if crl.get_revoked_certificate_by_serial_number(cert.serial_number) is not None:\n            raise TLSRevocationError(\"peer certificate is revoked\")",
+            "new": "        if False:\n            raise TLSRevocationError(\"peer certificate is revoked\")",
+            "test": "tests/test_tls_revocation.py::test_crl_accepts_unrevoked_peer_and_reloads_rotation",
+        },
+        {
+            "id": "revocation-skip-crl-issuer",
+            "file": "src/tls_revocation.py",
+            "old": "        if crl.issuer != cert.issuer:\n            raise TLSRevocationError(\"CRL issuer does not match peer certificate\")",
+            "new": "        if False:\n            raise TLSRevocationError(\"CRL issuer does not match peer certificate\")",
+            "test": "tests/test_tls_revocation.py::test_crl_refuses_wrong_issuer_and_invalid_signature",
+        },
+        {
+            "id": "revocation-skip-crl-signature",
+            "file": "src/tls_revocation.py",
+            "old": "        if not signers:\n            raise TLSRevocationError(\"CRL signature or issuer is invalid\")",
+            "new": "        if False:\n            raise TLSRevocationError(\"CRL signature or issuer is invalid\")",
+            "test": "tests/test_tls_revocation.py::test_crl_refuses_wrong_issuer_and_invalid_signature",
+        },
+        {
+            "id": "revocation-skip-crl-stale",
+            "file": "src/tls_revocation.py",
+            "old": "        if _as_utc(next_update) < now:\n            raise TLSRevocationError(f\"{label} is stale\")",
+            "new": "        if False:\n            raise TLSRevocationError(f\"{label} is stale\")",
+            "test": "tests/test_tls_revocation.py::test_crl_refuses_stale_and_future_dated_crls",
+        },
+        {
+            "id": "revocation-skip-crl-future",
+            "file": "src/tls_revocation.py",
+            "old": "        if _as_utc(this_update).timestamp() > skew:\n            raise TLSRevocationError(f\"{label} is not yet valid\")",
+            "new": "        if False:\n            raise TLSRevocationError(f\"{label} is not yet valid\")",
+            "test": "tests/test_tls_revocation.py::test_crl_refuses_stale_and_future_dated_crls",
+        },
+        {
+            "id": "revocation-skip-crl-size",
+            "file": "src/tls_revocation.py",
+            "old": "    if not 1 <= len(data) <= MAX_CRL_BYTES:\n        raise TLSRevocationError(\"CRL file is missing or unreadable\")",
+            "new": "    if False:\n        raise TLSRevocationError(\"CRL file is missing or unreadable\")",
+            "test": "tests/test_tls_revocation.py::test_crl_refuses_missing_empty_and_malformed_data",
+        },
+        {
+            "id": "revocation-skip-trusted-issuer",
+            "file": "src/tls_revocation.py",
+            "old": "        if not issuer_certs:\n            raise TLSRevocationError(\"no trusted issuer for peer certificate\")",
+            "new": "        if False:\n            raise TLSRevocationError(\"no trusted issuer for peer certificate\")",
+            "test": "tests/test_tls_revocation.py::test_peer_missing_or_untrusted_issuer_is_refused",
+        },
+        {
+            "id": "revocation-skip-ocsp-run",
+            "file": "src/tls_revocation.py",
+            "old": "        if self._ocsp_url is not None:\n            self._check_ocsp(cert, issuer_certs, now)",
+            "new": "        if False:\n            self._check_ocsp(cert, issuer_certs, now)",
+            "test": "tests/test_tls_revocation.py::test_ocsp_good_revoked_and_unknown_statuses",
+        },
+        {
+            "id": "revocation-skip-ocsp-revoked",
+            "file": "src/tls_revocation.py",
+            "old": "        if status == ocsp.OCSPCertStatus.REVOKED:\n            raise TLSRevocationError(\"peer certificate is revoked\")",
+            "new": "        if False:\n            raise TLSRevocationError(\"peer certificate is revoked\")",
+            "test": "tests/test_tls_revocation.py::test_ocsp_good_revoked_and_unknown_statuses",
+        },
+        {
+            "id": "revocation-skip-ocsp-unknown",
+            "file": "src/tls_revocation.py",
+            "old": "        if status == ocsp.OCSPCertStatus.UNKNOWN:\n            raise TLSRevocationError(\"OCSP certificate status is unknown\")",
+            "new": "        if False:\n            raise TLSRevocationError(\"OCSP certificate status is unknown\")",
+            "test": "tests/test_tls_revocation.py::test_ocsp_good_revoked_and_unknown_statuses",
+        },
+        {
+            "id": "revocation-skip-ocsp-serial",
+            "file": "src/tls_revocation.py",
+            "old": "        if response.serial_number != cert.serial_number:\n            raise TLSRevocationError(\"OCSP response serial does not match\")",
+            "new": "        if False:\n            raise TLSRevocationError(\"OCSP response serial does not match\")",
+            "test": "tests/test_tls_revocation.py::test_ocsp_malformed_success_and_signature_failures",
+        },
+        {
+            "id": "revocation-skip-ocsp-signature",
+            "file": "src/tls_revocation.py",
+            "old": "        if not verified:\n            raise TLSRevocationError(\"OCSP responder signature is invalid\")",
+            "new": "        if False:\n            raise TLSRevocationError(\"OCSP responder signature is invalid\")",
+            "test": "tests/test_tls_revocation.py::test_ocsp_malformed_success_and_signature_failures",
+        },
+        {
+            "id": "revocation-skip-ocsp-status",
+            "file": "src/tls_revocation.py",
+            "old": "        if response.response_status != ocsp.OCSPResponseStatus.SUCCESSFUL:\n            raise TLSRevocationError(\"OCSP response is not successful\")",
+            "new": "        if False:\n            raise TLSRevocationError(\"OCSP response is not successful\")",
+            "test": "tests/test_tls_revocation.py::test_ocsp_stale_future_and_unsuccessful_responses_refused",
+        },
+        {
+            "id": "revocation-skip-ocsp-http-status",
+            "file": "src/tls_revocation.py",
+            "old": "    if not lines or len(lines[0].split(b\" \")) < 2 or lines[0].split(b\" \")[1] != b\"200\":\n        raise TLSRevocationError(\"OCSP HTTP status is not 200\")",
+            "new": "    if False:\n        raise TLSRevocationError(\"OCSP HTTP status is not 200\")",
+            "test": "tests/test_tls_revocation.py::test_ocsp_http_failures_and_total_deadline_fail_closed",
+        },
+        {
+            "id": "revocation-skip-ocsp-deadline",
+            "file": "src/tls_revocation.py",
+            "old": "                    sock.settimeout(_remaining(deadline))\n                    chunk = sock.recv(4096)",
+            "new": "                    sock.settimeout(timeout)\n                    chunk = sock.recv(4096)",
+            "test": "tests/test_tls_revocation.py::test_ocsp_http_failures_and_total_deadline_fail_closed",
+        },
+        {
+            "id": "transport-client-skip-revocation",
+            "file": "src/transport_tls.py",
+            "old": "                    tls.settimeout(_remaining_timeout(deadline))\n                    self._revocation.check_peer_certificate(\n                        tls.getpeercert(binary_form=True)\n                    )\n                    tls.sendall(data)",
+            "new": "                    tls.settimeout(_remaining_timeout(deadline))\n                    tls.sendall(data)",
+            "test": "tests/test_transport_tls.py::test_tls_client_refuses_revoked_server_certificate",
+        },
+        {
+            "id": "transport-server-skip-revocation",
+            "file": "src/transport_tls.py",
+            "old": "                self._revocation.check_peer_certificate(\n                    tls.getpeercert(binary_form=True)\n                )\n                peer_common_name = _peer_common_name(tls)",
+            "new": "                peer_common_name = _peer_common_name(tls)",
+            "test": "tests/test_transport_tls.py::test_tls_server_refuses_revoked_client_certificate",
+        },
+        {
+            "id": "witness-client-skip-revocation",
+            "file": "src/witness_client.py",
+            "old": "                    self._revocation.check_peer_certificate(\n                        tls.getpeercert(binary_form=True)\n                    )\n                    tls.sendall(data)",
+            "new": "                    tls.sendall(data)",
+            "test": "tests/test_witness_transport.py::test_witness_client_refuses_revoked_server_certificate",
+        },
+        {
+            "id": "witness-service-skip-revocation",
+            "file": "src/witness_service.py",
+            "old": "                self._revocation.check_peer_certificate(\n                    tls.getpeercert(binary_form=True)\n                )\n                peer_common_name = _peer_common_name(tls)",
+            "new": "                peer_common_name = _peer_common_name(tls)",
+            "test": "tests/test_witness_transport.py::test_witness_server_refuses_revoked_client_certificate",
+        },
+    ]
+)
+
 
 def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()

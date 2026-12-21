@@ -49,6 +49,12 @@ production-ready; it is not evidence that they have been drilled.
   `checkpoint` only and retains the latest head per stream. Confirm
   `audit.jsonl` is mode 0600 and the witness store is on a separately operated
   host and account, not the broker host.
+- TLS revocation: provide a fresh CRL for each client and server CA at
+  `<ca-file>.crl` (or configure an explicit `TLSRevocationPolicy`), with a
+  future `nextUpdate`; add an `ocsp_url` only when the responder is operated
+  and tested. On certificate rotation, replace the leaf/key or CA files,
+  atomically replace the CRL and restart the listeners; a revoked serial must
+  refuse new connections and fail closed. See `docs/TRANSPORT-TLS.md`.
 - For revocation, collect a hybrid-signed owner authorisation and at least the
   configured threshold of distinct signed quorum authorisations bound to the
   revocation action; do not pass boolean approval flags. A routine veto cannot

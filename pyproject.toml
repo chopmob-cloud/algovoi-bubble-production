@@ -35,4 +35,5 @@ py-modules = [
     "ceremony",
     "ceremony_worker",
     "rotation",
+    "tls_revocation",
 ]

@@ -17,6 +17,10 @@ summary derived from it.
   red-team-style probe results are internal testing results.
 - Not live issuance and not an adopter-owned Stage 4 path. No runtime flag or
   action path lifts the Stage 4 boundary.
+- Not a claim that delegated OCSP responder certificates, external CA
+  revocation feeds or live certificate rotation without restart are supported.
+  The reference transports require a fresh CRL on every handshake and accept
+  OCSP only from a responder signing with the issuer CA key.
 - Not a claim that declared reachability, topology, file modes or independent
   hosts are remotely attested. Phase 1 validates declarations; the broker,
   ceremony worker, rotation re-seal and TLS witness service are follow-on

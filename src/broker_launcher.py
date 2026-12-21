@@ -206,6 +206,7 @@ def build(config: BrokerConfig, metrics=None):
         keypair,
         anchor=client.anchor,
         anchor_public=anchor_public,
+        metrics=metrics,
     )
     engine = BrokerEngine(
         keypair,

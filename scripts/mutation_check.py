@@ -1582,8 +1582,8 @@ MUTATIONS.extend(
         {
             "id": "key-store-skip-project-tree-check",
             "file": "src/key_store.py",
-            "old": "    if target.is_symlink() or _inside_project(target):\n        raise KeyStoreError(\"key file must be outside the project tree and not a symlink\")",
-            "new": "    if target.is_symlink():\n        raise KeyStoreError(\"key file must be outside the project tree and not a symlink\")",
+            "old": "    if not isinstance(keypair, PC.HybridKeyPair):\n        raise KeyStoreError(\"keypair must be a HybridKeyPair\")\n    target = Path(path)\n    if target.is_symlink() or _inside_project(target):\n        raise KeyStoreError(\"key file must be outside the project tree and not a symlink\")",
+            "new": "    if not isinstance(keypair, PC.HybridKeyPair):\n        raise KeyStoreError(\"keypair must be a HybridKeyPair\")\n    target = Path(path)\n    if target.is_symlink():\n        raise KeyStoreError(\"key file must be outside the project tree and not a symlink\")",
             "test": "tests/test_key_store.py::test_key_store_refuses_project_tree_and_bad_seeds",
         },
         {

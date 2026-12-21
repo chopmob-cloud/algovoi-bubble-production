@@ -3,17 +3,29 @@
 from __future__ import annotations
 
 import argparse
+import gzip
+import io
 import re
 import sys
 import tarfile
 import zipfile
 from pathlib import Path
 
-LOCAL_PATH_RE = re.compile(rb"(?:C:[\\/]|/c/algo|/C:/|AppData|Users[\\/]+[A-Za-z0-9_.-]+)")
-PRIVATE_KEY_RE = re.compile(
-    rb"-----BEGIN (?:RSA |EC |OPENSSH |ENCRYPTED )?PRIVATE KEY-----"
+LOCAL_PATH_RE = re.compile(
+    rb"(?i)(?:(?<![A-Za-z0-9])[A-Za-z]:[\\/]|/c/algo|/C:/|/home/|/root/|/tmp/|"
+    rb"\\\\[A-Za-z0-9_.-]+\\[A-Za-z0-9_.$-]+\\|file:///|~[/\\]\.|"
+    rb"Users[\\/]+[A-Za-z0-9_.-]+|AppData)"
 )
-FORBIDDEN_PARTS = ("tests/", "evidence/", "deploy/", ".secrets.baseline", ".git/")
+PRIVATE_KEY_RE = re.compile(
+    rb"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----", re.IGNORECASE
+)
+FORBIDDEN_PARTS = (
+    "tests/",
+    "evidence/",
+    "deploy/",
+    ".secrets.baseline",
+    ".git/",
+)
 
 
 class AuditError(RuntimeError):
@@ -21,7 +33,7 @@ class AuditError(RuntimeError):
 
 
 def _scan(name: str, data: bytes, failures: list[str]) -> None:
-    lowered = name.replace("\\", "/")
+    lowered = name.replace("\\", "/").lower()
     for part in FORBIDDEN_PARTS:
         if part in lowered:
             failures.append(f"forbidden path in artefact: {lowered}")
@@ -34,6 +46,13 @@ def _scan(name: str, data: bytes, failures: list[str]) -> None:
         failures.append(f"private key marker in {lowered}")
 
 
+def _scan_text(name: str, value: object, failures: list[str]) -> None:
+    if isinstance(value, str):
+        _scan(name, value.encode("utf-8", "replace"), failures)
+    elif isinstance(value, bytes):
+        _scan(name, value, failures)
+
+
 def audit(directory: Path) -> list[str]:
     failures: list[str] = []
     wheels = sorted(directory.glob("*.whl"))
@@ -44,22 +63,39 @@ def audit(directory: Path) -> list[str]:
         names = archive.namelist()
         if not names:
             failures.append("wheel is empty")
-        for name in names:
-            if name.endswith("/"):
+        _scan_text("wheel-comment", archive.comment, failures)
+        for info in archive.infolist():
+            _scan("wheel-member:" + info.filename, b"", failures)
+            _scan_text("wheel-member-comment:" + info.filename, info.comment, failures)
+            if info.filename.endswith("/"):
                 continue
-            _scan(name, archive.read(name), failures)
+            _scan_text("wheel-member:" + info.filename, archive.read(info.filename), failures)
     with tarfile.open(sdists[0], "r:gz") as archive:
         members = archive.getmembers()
         if not members:
             failures.append("sdist is empty")
         for member in members:
-            if not member.isfile():
-                continue
-            extracted = archive.extractfile(member)
-            if extracted is None:
-                failures.append(f"unreadable sdist member: {member.name}")
-                continue
-            _scan(member.name, extracted.read(), failures)
+            _scan("sdist-member-name:" + member.name, b"", failures)
+            _scan_text("sdist-member-link:" + member.name, member.linkname, failures)
+            _scan_text("sdist-member-uname:" + member.name, member.uname, failures)
+            _scan_text("sdist-member-gname:" + member.name, member.gname, failures)
+            for key, value in member.pax_headers.items():
+                _scan_text(f"sdist-pax-{key}:{member.name}", value, failures)
+            if member.isfile():
+                extracted = archive.extractfile(member)
+                if extracted is None:
+                    failures.append(f"unreadable sdist member: {member.name}")
+                else:
+                    _scan(member.name, extracted.read(), failures)
+    # Scan the raw decompressed sdist tar headers and payload too, so PAX/GNU
+    # metadata or any member not requested above cannot hide a marker.
+    raw = sdists[0].read_bytes()
+    try:
+        uncompressed = gzip.decompress(raw)
+    except OSError:
+        failures.append("sdist is not valid gzip")
+    else:
+        _scan_text("sdist-raw-tar", uncompressed, failures)
     return failures
 
 

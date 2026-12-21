@@ -103,11 +103,32 @@ def test_anchor_public_loader_and_endpoint_validation(tmp_path):
             BL.load_anchor_public(str(anchor))
     with pytest.raises(BL.LauncherError):
         BL.load_anchor_public(str(tmp_path / "missing.json"))
-    for endpoint in ("no-port", "host:0", "host:70000", ":8443", "host:abc"):
+    for endpoint in (
+        "no-port",
+        "host:0",
+        "host:70000",
+        ":8443",
+        "host:abc",
+        "host:²",
+        "*:8443",
+        "0.0.0.0:8443",
+        "[::]:8443",
+        "[0:0:0:0:0:0:0:0]:8443",
+        "[::ffff:0.0.0.0]:8443",
+        "host:1:2",
+        "::1",
+        "host :8443",
+    ):
         bad = dict(BASE)
         bad["BUBBLE_WITNESS_ENDPOINT"] = endpoint
         with pytest.raises(BL.LauncherError):
             BL.parse_config(bad)
+    good = dict(BASE)
+    good["BUBBLE_WITNESS_ENDPOINT"] = "[::1]:8443"
+    good.pop("BUBBLE_WITNESS_SERVER_NAME", None)
+    cfg = BL.parse_config(good)
+    assert cfg.witness_host == "::1"
+    assert cfg.witness_server_name == "::1"
 
 
 def test_broker_env_example_is_accepted():

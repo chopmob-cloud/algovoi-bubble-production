@@ -99,7 +99,9 @@ def parse_config(environ) -> BrokerConfig:
             addr = ipaddress.IPv6Address(host)
         except ValueError:
             raise LauncherError("bracketed endpoint must be an IPv6 address") from None
-        if addr.is_unspecified:
+        if addr.is_unspecified or (
+            addr.ipv4_mapped is not None and addr.ipv4_mapped.is_unspecified
+        ):
             raise LauncherError("wildcard witness endpoints are not allowed")
         host = str(addr)
     else:

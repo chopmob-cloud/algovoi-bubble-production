@@ -497,6 +497,7 @@ class BrokerEngine:
                 "stale request",
                 "invalid request timestamp",
                 "nonce must be 64 lowercase hex characters",
+                "replayed nonce",
             ):
                 label = "bad_auth"
             else:

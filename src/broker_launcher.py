@@ -251,14 +251,16 @@ def main(environ=None) -> int:
 
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGINT, _stop)
-    server.start()
     try:
+        server.start()
         while not stop.wait(1.0):
             pass
     finally:
-        server.stop()
-        if metrics_server is not None:
-            metrics_server.stop()
+        try:
+            server.stop()
+        finally:
+            if metrics_server is not None:
+                metrics_server.stop()
     return 0
 
 

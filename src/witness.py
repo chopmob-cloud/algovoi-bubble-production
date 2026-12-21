@@ -225,6 +225,7 @@ class Witness:
                 current = streams.get(stream_id)
                 if current is None:
                     if sequence != 1:
+                        self._count_conflict("head_conflict")
                         raise WitnessRollbackError("witness requires genesis sequence 1")
                     previous_digest = GENESIS_DIGEST
                 else:

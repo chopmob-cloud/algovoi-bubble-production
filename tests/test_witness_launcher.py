@@ -47,6 +47,22 @@ def test_parse_config_refuses_missing_and_bad_values():
         WL.parse_config([])
 
 
+def test_example_env_is_accepted_by_launcher():
+    from pathlib import Path
+
+    example = Path(__file__).resolve().parents[1] / "deploy" / "witness" / "witness.env.example"
+    env = {}
+    for line in example.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            key, value = line.split("=", 1)
+            env[key] = value
+    cfg = WL.parse_config(env)
+    assert cfg.port == 8443
+    assert cfg.key_file.endswith("witness.key")
+    assert cfg.allowed_callers
+
+
 def test_lock_memory_refuses_on_posix_failure(monkeypatch):
     if WL.os.name != "posix":
         pytest.skip("POSIX-only lock check")

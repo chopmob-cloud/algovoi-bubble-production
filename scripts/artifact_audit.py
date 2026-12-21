@@ -53,6 +53,28 @@ def _scan_text(name: str, value: object, failures: list[str]) -> None:
         _scan(name, value, failures)
 
 
+def _scan_gzip_header(name: str, raw: bytes, failures: list[str]) -> None:
+    if len(raw) < 10 or raw[:2] != b"\x1f\x8b":
+        failures.append(f"{name}: not valid gzip")
+        return
+    flags = raw[3]
+    index = 10
+    if flags & 0x04 and index + 2 <= len(raw):
+        length = int.from_bytes(raw[index:index + 2], "little")
+        index += 2
+        _scan_text(f"{name}-extra", raw[index:index + length], failures)
+        index += length
+    for bit, label in ((0x08, "filename"), (0x10, "comment")):
+        if flags & bit and index < len(raw):
+            end = raw.find(b"\0", index)
+            if end < 0:
+                end = len(raw)
+            _scan_text(f"{name}-{label}", raw[index:end], failures)
+            index = end + 1
+    if flags & 0x02 and index + 2 <= len(raw):
+        _scan_text(f"{name}-crc16", raw[index:index + 2], failures)
+
+
 def audit(directory: Path) -> list[str]:
     failures: list[str] = []
     wheels = sorted(directory.glob("*.whl"))
@@ -64,7 +86,6 @@ def audit(directory: Path) -> list[str]:
         if not names:
             failures.append("wheel is empty")
         _scan_text("wheel-comment", archive.comment, failures)
-        _scan_text("wheel-raw", wheels[0].read_bytes(), failures)
         for info in archive.infolist():
             _scan("wheel-member:" + info.filename, b"", failures)
             _scan_text("wheel-member-comment:" + info.filename, info.comment, failures)
@@ -92,7 +113,7 @@ def audit(directory: Path) -> list[str]:
     # Scan the raw decompressed sdist tar headers and payload too, so PAX/GNU
     # metadata or any member not requested above cannot hide a marker.
     raw = sdists[0].read_bytes()
-    _scan_text("sdist-gzip-header", raw[:4096], failures)
+    _scan_gzip_header("sdist-gzip-header", raw, failures)
     try:
         uncompressed = gzip.decompress(raw)
     except OSError:

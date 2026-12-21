@@ -162,12 +162,17 @@ def load_anchor_public(path: str) -> HybridPublicKey:
         raise LauncherError("anchor public file is invalid") from None
 
 
-def build(config: BrokerConfig):
+def build(config: BrokerConfig, metrics=None):
     import key_store
     from audit_log import AuditLog
     from broker_service import BrokerEngine, BrokerUnixServer
+    from production_metrics import ProductionMetrics
     from witness_client import WitnessClient
 
+    if metrics is None:
+        metrics = ProductionMetrics()
+    if not isinstance(metrics, ProductionMetrics):
+        raise LauncherError("metrics must be a ProductionMetrics")
     keypair = key_store.load_hybrid_keypair(config.key_file)
     callers = load_callers(config.callers_file)
     anchor_public = load_anchor_public(config.witness_anchor_file)
@@ -192,13 +197,16 @@ def build(config: BrokerConfig):
         callers,
         audit=audit,
         state_path=config.state_path,
+        metrics=metrics,
     )
-    return BrokerUnixServer(
+    server = BrokerUnixServer(
         engine,
         config.socket_path,
         allowed_uids=frozenset({config.allowed_uid}),
         max_request_bytes=config.max_request_bytes,
     )
+    server.metrics = metrics
+    return server
 
 
 def main(environ=None) -> int:

@@ -26,6 +26,7 @@ from typing import Any
 
 import sats_canon
 from audit_log import AuditLog
+from production_metrics import MetricsError, ProductionMetrics
 from production_common import (
     CryptoError,
     HybridKeyPair,
@@ -257,11 +258,15 @@ class BrokerEngine:
         max_clock_skew: int = DEFAULT_MAX_CLOCK_SKEW,
         nonce_ttl: int = DEFAULT_NONCE_TTL,
         clock: Callable[[], int] | None = None,
+        metrics: ProductionMetrics | None = None,
     ) -> None:
         if not isinstance(broker_keypair, HybridKeyPair):
             raise BrokerPolicyError("broker keypair must be a HybridKeyPair")
         if not isinstance(audit, AuditLog):
             raise BrokerPolicyError("audit must be an AuditLog")
+        if metrics is not None and not isinstance(metrics, ProductionMetrics):
+            raise BrokerPolicyError("metrics must be a ProductionMetrics")
+        self._metrics = metrics
         for name, value in (
             ("rate_limit", rate_limit),
             ("rate_window", rate_window),
@@ -482,6 +487,26 @@ class BrokerEngine:
             message_digest=message_digest,
             outcome="refused",
         )
+        if self._metrics is not None:
+            if "rate limit" in reason.lower():
+                label = "rate_limit"
+            elif reason in (
+                "unknown caller",
+                "invalid request signature",
+                "caller mismatch",
+                "stale request",
+                "invalid request timestamp",
+                "nonce must be 64 lowercase hex characters",
+            ):
+                label = "bad_auth"
+            else:
+                label = "bad_policy"
+            try:
+                self._metrics.inc("broker_refusals_total", reason=label)
+                if label == "rate_limit":
+                    self._metrics.inc("broker_rate_limit_hits_total", reason=label)
+            except MetricsError:
+                pass
         return self._response(
             ok=False,
             result={},

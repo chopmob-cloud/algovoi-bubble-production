@@ -121,6 +121,12 @@ def build(
     return coordinator, metrics
 
 
+def _resolved_destination(path: str) -> str:
+    absolute = os.path.abspath(path)
+    parent = os.path.realpath(os.path.dirname(absolute))
+    return os.path.join(parent, os.path.basename(absolute))
+
+
 def _prepare_snapshot(path: str | None) -> tuple[int, str, str] | None:
     if not path:
         return None
@@ -201,7 +207,8 @@ def run(
     if (
         result_target
         and metrics_snapshot
-        and os.path.abspath(result_target) == os.path.abspath(metrics_snapshot)
+        and _resolved_destination(result_target)
+        == _resolved_destination(metrics_snapshot)
     ):
         raise CeremonyLauncherError("result and snapshot destinations must differ")
     if result_target:

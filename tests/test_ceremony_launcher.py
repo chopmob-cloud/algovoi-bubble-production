@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 import json
+import os
 
 import pytest
 
@@ -134,6 +135,25 @@ def test_destination_failures_are_refused_before_execution(tmp_path, monkeypatch
             metrics_snapshot=same,
             result_file=same,
         )
+    if hasattr(os, "symlink"):
+        real = tmp_path / "real-parent"
+        real.mkdir()
+        link = tmp_path / "link-parent"
+        try:
+            os.symlink(real, link)
+        except OSError:
+            pass
+        else:
+            with pytest.raises(CL.CeremonyLauncherError):
+                CL.run(
+                    policy_path="policy.json",
+                    state_path="state.json",
+                    request_path=request,
+                    approvals_path=approvals,
+                    operation_path=operation,
+                    metrics_snapshot=str(link / "out"),
+                    result_file=str(real / "out"),
+                )
     assert called == []
 
 

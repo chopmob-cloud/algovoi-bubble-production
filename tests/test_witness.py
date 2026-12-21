@@ -5,7 +5,28 @@ from __future__ import annotations
 import pytest
 
 import production_common as PC
+import production_metrics as PM
 import witness as W
+
+
+def test_witness_conflicts_increment_metrics(tmp_path):
+    m = PM.ProductionMetrics()
+    w = W.Witness(
+        PC.HybridKeyPair.generate(),
+        tmp_path / "witness.json",
+        host="h-witness",
+        broker_host="h-broker",
+        key_id="witness-1",
+        metrics=m,
+    )
+    w.anchor("broker-audit", 1, "11" * 32)
+    with pytest.raises(W.WitnessConflictError):
+        w.anchor("broker-audit", 1, "22" * 32)
+    with pytest.raises(W.WitnessRollbackError):
+        w.anchor("broker-audit", 3, "33" * 32)
+    rendered = m.render_prometheus()
+    assert 'witness_conflicts_total{reason="witness_conflict"} 1' in rendered
+    assert 'witness_conflicts_total{reason="head_conflict"} 1' in rendered
 
 
 def _witness(tmp_path, keypair=None):

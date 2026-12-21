@@ -63,6 +63,41 @@ def test_example_env_is_accepted_by_launcher():
     assert cfg.allowed_callers
 
 
+def test_main_stops_metrics_exporter_when_server_start_fails(monkeypatch):
+    env = dict(BASE)
+    env["BUBBLE_WITNESS_MEMLOCK"] = "0"
+    env["BUBBLE_WITNESS_METRICS_HOST"] = "127.0.0.1"
+    env["BUBBLE_WITNESS_METRICS_PORT"] = "9102"
+    stopped = {"metrics": False}
+
+    class FakeMetrics:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def start(self):
+            pass
+
+        def stop(self):
+            stopped["metrics"] = True
+
+    class FakeServer:
+        metrics = object()
+
+        def start(self):
+            raise RuntimeError("bind failed")
+
+        def stop(self):
+            pass
+
+    import metrics_http
+
+    monkeypatch.setattr(WL, "build", lambda config: FakeServer())
+    monkeypatch.setattr(metrics_http, "MetricsHTTPServer", FakeMetrics)
+    with pytest.raises(RuntimeError):
+        WL.main(env)
+    assert stopped["metrics"] is True
+
+
 def test_lock_memory_refuses_on_posix_failure(monkeypatch):
     if WL.os.name != "posix":
         pytest.skip("POSIX-only lock check")

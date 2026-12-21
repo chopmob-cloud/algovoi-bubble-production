@@ -25,7 +25,20 @@ _COUNTER_NAMES = frozenset(
         "audit_chain_failures_total",
     }
 )
-_REASON_RE = None
+ALLOWED_REASONS = frozenset(
+    {
+        "bad_auth",
+        "bad_policy",
+        "rate_limit",
+        "anchor_failure",
+        "witness_conflict",
+        "head_conflict",
+        "audit_chain_failure",
+        "clock_skew",
+        "ceremony_timeout",
+    }
+)
+MAX_ABS_VALUE = 1_000_000_000_000
 
 
 class MetricsError(ValueError):
@@ -33,13 +46,8 @@ class MetricsError(ValueError):
 
 
 def _valid_reason(reason: object) -> str:
-    if (
-        type(reason) is not str
-        or not reason
-        or len(reason) > 64
-        or not all(c.isalnum() or c in "_.:-" for c in reason)
-    ):
-        raise MetricsError("reason label must be a short bounded token")
+    if type(reason) is not str or reason not in ALLOWED_REASONS:
+        raise MetricsError("reason label must be an allowlisted reason token")
     return reason
 
 
@@ -66,8 +74,13 @@ class ProductionMetrics:
     def inc(self, name: str, amount: int = 1, *, reason: str | None = None) -> None:
         if name not in _COUNTER_NAMES:
             raise MetricsError("metric is not a counter")
-        if type(amount) is not int or isinstance(amount, bool) or amount < 0:
-            raise MetricsError("counter increment must be a non-negative int")
+        if (
+            type(amount) is not int
+            or isinstance(amount, bool)
+            or amount < 0
+            or amount > MAX_ABS_VALUE
+        ):
+            raise MetricsError("counter increment must be a bounded non-negative int")
         key = self._key(name, reason)
         with self._lock:
             self._values[key] = self._values.get(key, 0.0) + float(amount)
@@ -82,8 +95,9 @@ class ProductionMetrics:
             or not isinstance(value, (int, float))
             or value != value
             or value in (float("inf"), float("-inf"))
+            or abs(value) > MAX_ABS_VALUE
         ):
-            raise MetricsError("gauge value must be a finite number")
+            raise MetricsError("gauge value must be a bounded finite number")
         key = self._key(name, reason)
         with self._lock:
             self._values[key] = float(value)

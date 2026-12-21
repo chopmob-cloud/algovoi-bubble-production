@@ -38,6 +38,10 @@ def test_metrics_refuses_bad_counter_and_gauge_values():
     with pytest.raises(PM.MetricsError):
         m.set_value("broker_refusals_total", 1)
     with pytest.raises(PM.MetricsError):
+        m.inc("broker_refusals_total", 10**20)
+    with pytest.raises(PM.MetricsError):
+        m.set_value("audit_backlog_records", 10**20)
+    with pytest.raises(PM.MetricsError):
         m.inc("audit_backlog_records")
 
 

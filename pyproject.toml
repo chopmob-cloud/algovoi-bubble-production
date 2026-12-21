@@ -19,6 +19,7 @@ bubble-production-check = "production_profile:main"
 package-dir = {"" = "src"}
 py-modules = [
     "production_common",
+    "ceremony_launcher",
     "signer_adapter",
     "composite_signer",
     "pkcs11_backend",

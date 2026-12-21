@@ -21,11 +21,12 @@ interface or Unix socket and must not be exposed on the witness/public port.
 Wired into the broker, witness and audit runtime so far: broker refusals,
 rate-limit hits and `clock_skew_seconds` (`BrokerEngine`), witness
 conflicts/rollbacks (`Witness`), and audit anchor/chain verification failures
-(`AuditLog`). `CeremonyCoordinator` records `ceremony_latency_seconds` only
-when a caller passes a `ProductionMetrics` instance; no production entrypoint
-constructs the ceremony coordinator yet. The broker and witness launchers
+(`AuditLog`). `CeremonyCoordinator` records `ceremony_latency_seconds`; the one-shot
+`ceremony_launcher` entrypoint constructs it with `ProductionMetrics` and can
+write the rendered snapshot atomically to `--metrics-snapshot` for the node
+textfile collector. The broker and witness launchers
 start the optional read-only exporter on `BUBBLE_BROKER_METRICS_HOST/PORT` and
 `BUBBLE_WITNESS_METRICS_HOST/PORT` and stop it on listener shutdown.
 
-Stage 4 still requires wiring a ceremony entrypoint and `audit_backlog_records`,
-an operator bootstrap, a live scrape check and drill evidence.
+Stage 4 still requires wiring `audit_backlog_records`, an operator bootstrap, a
+live scrape check and drill evidence.

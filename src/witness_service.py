@@ -301,7 +301,8 @@ class WitnessTLSServer:
             with self._context.wrap_socket(conn, server_side=True) as tls:
                 tls.settimeout(_remaining_timeout(deadline))
                 self._revocation.check_peer_certificate(
-                    tls.getpeercert(binary_form=True)
+                    tls.getpeercert(binary_form=True),
+                    timeout=_remaining_timeout(deadline),
                 )
                 peer_common_name = _peer_common_name(tls)
                 if peer_common_name is None:

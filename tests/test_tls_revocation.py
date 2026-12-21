@@ -430,6 +430,41 @@ def test_ocsp_stale_future_and_unsuccessful_responses_refused(tmp_path):
     thread.join(timeout=3)
 
 
+def test_ocsp_unknown_signature_algorithm_is_wrapped(tmp_path):
+    pki = _pki(tmp_path)
+    good = _ocsp_bytes(pki, pki["server_cert"])
+    ecdsa_sha256 = bytes.fromhex("06082a8648ce3d040302")
+    unknown_oid = bytes.fromhex("06082b060104018f4f01")
+    assert len(ecdsa_sha256) == len(unknown_oid)
+    assert ecdsa_sha256 in good
+    mutated = good.replace(ecdsa_sha256, unknown_oid)
+    url, thread, _errors = _http_responder(mutated)
+    with pytest.raises(TR.TLSRevocationError, match="signature is invalid"):
+        _policy(pki, ocsp_url=url).check_peer_certificate(pki["server_der"])
+    thread.join(timeout=3)
+
+
+def test_policy_timeout_argument_bounds_ocsp_lookup(tmp_path):
+    pki = _pki(tmp_path)
+    body = _ocsp_bytes(pki, pki["server_cert"])
+    url, thread, _errors = _http_responder(body, trickle=True)
+    policy = _policy(pki, ocsp_url=url, ocsp_timeout=3.0)
+    started = time.monotonic()
+    with pytest.raises(TR.TLSRevocationError, match="OCSP"):
+        policy.check_peer_certificate(pki["server_der"], timeout=0.4)
+    elapsed = time.monotonic() - started
+    thread.join(timeout=3)
+    assert elapsed < 1.3
+
+
+def test_policy_refuses_invalid_timeout_argument(tmp_path):
+    pki = _pki(tmp_path)
+    policy = _policy(pki)
+    for timeout in (0, -1, float("nan"), float("inf"), True, "1"):
+        with pytest.raises(TR.TLSRevocationError, match="deadline"):
+            policy.check_peer_certificate(pki["server_der"], timeout=timeout)
+
+
 def test_ocsp_http_failures_and_total_deadline_fail_closed(tmp_path):
     pki = _pki(tmp_path)
     body = _ocsp_bytes(pki, pki["server_cert"])

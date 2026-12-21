@@ -14,6 +14,10 @@ drilled deployment.
   certificate and backups. It must not hold broker caller keys, unlock factors,
   share envelopes or adopter credentials.
 - Allow only the broker caller certificate Common Name in `allowed_callers`.
+- Provision a fresh CRL beside the client CA at `<client-ca-file>.crl` (or pass
+  an explicit `TLSRevocationPolicy`); the service fails closed at construction
+  without it. Keep `nextUpdate` in the future and replace the CRL atomically
+  when rotating certificates; leaf, key and CA rotation requires a restart.
 - Use a read-only root filesystem, `NoNewPrivileges`, dropped capabilities,
   private temporary space and a network allowlist limited to the broker.
 

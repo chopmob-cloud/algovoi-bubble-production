@@ -26,6 +26,7 @@ import production_common as PC
 import sats_canon
 import signer_adapter as SA
 import transport_tls as TT
+import tls_revocation as TR
 import witness as W
 
 
@@ -1291,6 +1292,41 @@ def _trickle_tls_responder(pki, payload: bytes, *, interval: float):
     return port, thread, errors
 
 
+def _slow_ocsp_url():
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+    listener.settimeout(5)
+    port = listener.getsockname()[1]
+
+    def run():
+        try:
+            conn, _addr = listener.accept()
+            with conn:
+                conn.settimeout(3)
+                try:
+                    conn.recv(4096)
+                except OSError:
+                    pass
+                time.sleep(3)
+        except Exception:
+            pass
+        finally:
+            listener.close()
+
+    threading.Thread(target=run, daemon=True).start()
+    return f"http://127.0.0.1:{port}/ocsp"
+
+
+def _slow_ocsp_policy(pki):
+    return TR.TLSRevocationPolicy(
+        crl_file=Path(str(pki["ca_cert"]) + ".crl"),
+        issuer_cert_file=pki["ca_cert"],
+        ocsp_url=_slow_ocsp_url(),
+        ocsp_timeout=3.0,
+    )
+
+
 def test_tls_client_refuses_revoked_server_certificate(tmp_path):
     pki = _pki(tmp_path)
     engine, broker_key, caller_key, audit = _engine(tmp_path)
@@ -1344,6 +1380,66 @@ def test_tls_server_refuses_revoked_client_certificate(tmp_path):
         )
         with pytest.raises(BC.BrokerClientError):
             client.request("health", key_id="k1", body={})
+        assert audit.verify() == []
+    finally:
+        server.stop()
+
+
+def test_tls_client_deadline_bounds_slow_ocsp_lookup(tmp_path):
+    pki = _pki(tmp_path)
+    engine, broker_key, caller_key, audit = _engine(tmp_path)
+    server = _server(engine, pki)
+    server.start()
+    try:
+        transport = TT.BrokerTLSClientTransport(
+            "127.0.0.1",
+            server.port,
+            ca_file=pki["ca_cert"],
+            certfile=pki["client_cert"],
+            keyfile=pki["client_key"],
+            timeout=0.5,
+            revocation=_slow_ocsp_policy(pki),
+        )
+        started = time.monotonic()
+        with pytest.raises(BC.BrokerClientError):
+            transport.exchange(_signed_request(caller_key))
+        assert time.monotonic() - started < 1.2
+        assert audit.verify() == []
+    finally:
+        server.stop()
+
+
+def test_tls_server_request_deadline_bounds_slow_ocsp_lookup(tmp_path):
+    pki = _pki(tmp_path)
+    engine, broker_key, caller_key, audit = _engine(tmp_path)
+    server = _server(
+        engine,
+        pki,
+        request_timeout=0.5,
+        max_connections=1,
+        revocation=_slow_ocsp_policy(pki),
+    )
+    server.start()
+    try:
+        transport = TT.BrokerTLSClientTransport(
+            "127.0.0.1",
+            server.port,
+            ca_file=pki["ca_cert"],
+            certfile=pki["client_cert"],
+            keyfile=pki["client_key"],
+        )
+        client = BC.BrokerClient(
+            caller_id="app-a",
+            caller_keypair=caller_key,
+            broker_public=broker_key.public,
+            pinned_fingerprint=BS.key_fingerprint(broker_key.public),
+            transport=transport,
+            clock=lambda: NOW,
+        )
+        started = time.monotonic()
+        with pytest.raises(BC.BrokerClientError):
+            client.request("health", key_id="k1", body={})
+        assert time.monotonic() - started < 1.2
         assert audit.verify() == []
     finally:
         server.stop()

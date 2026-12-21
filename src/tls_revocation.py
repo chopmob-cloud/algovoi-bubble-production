@@ -21,7 +21,7 @@ from typing import Any, Callable
 from urllib.parse import urlsplit
 
 from cryptography import x509
-from cryptography.exceptions import InvalidSignature
+from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, ed448, ed25519, padding, rsa
 from cryptography.x509 import ocsp
@@ -308,9 +308,9 @@ class TLSRevocationPolicy:
         cert: x509.Certificate,
         issuer_certs: tuple[x509.Certificate, ...],
         now: datetime,
+        timeout: float | None = None,
     ) -> None:
         assert self._ocsp_url is not None
-        responses = []
         request = None
         for issuer in issuer_certs:
             if issuer.subject != cert.issuer:
@@ -320,15 +320,19 @@ class TLSRevocationPolicy:
                 .add_certificate(cert, issuer, hashes.SHA256())
                 .build()
             )
-            responses.append(issuer)
             break
         if request is None:
             raise TLSRevocationError("no trusted issuer for OCSP request")
+        budget = (
+            self._ocsp_timeout
+            if timeout is None
+            else min(self._ocsp_timeout, timeout)
+        )
         body = request.public_bytes(serialization.Encoding.DER)
         der = _http_post_ocsp(
             self._ocsp_url,
             body,
-            self._ocsp_timeout,
+            budget,
             self._max_ocsp_bytes,
         )
         try:
@@ -364,7 +368,7 @@ class TLSRevocationPolicy:
                     response.signature_hash_algorithm,
                     label="OCSP responder",
                 )
-            except TLSRevocationError:
+            except (TLSRevocationError, UnsupportedAlgorithm):
                 continue
             verified = True
             break
@@ -379,7 +383,16 @@ class TLSRevocationPolicy:
             raise TLSRevocationError("OCSP certificate status is unknown")
         raise TLSRevocationError("OCSP certificate status is invalid")
 
-    def check_peer_certificate(self, der_cert: bytes | None) -> None:
+    def check_peer_certificate(
+        self, der_cert: bytes | None, *, timeout: float | None = None
+    ) -> None:
+        if timeout is not None:
+            if (
+                type(timeout) not in (int, float)
+                or not math.isfinite(timeout)
+                or timeout <= 0
+            ):
+                raise TLSRevocationError("revocation deadline must be positive and finite")
         if type(der_cert) is not bytes or not 1 <= len(der_cert) <= MAX_CERT_BYTES:
             raise TLSRevocationError("peer certificate is missing or too large")
         try:
@@ -396,4 +409,4 @@ class TLSRevocationPolicy:
         now = self._now()
         self._check_crl(cert, issuer_certs, now)
         if self._ocsp_url is not None:
-            self._check_ocsp(cert, issuer_certs, now)
+            self._check_ocsp(cert, issuer_certs, now, timeout=timeout)

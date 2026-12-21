@@ -24,6 +24,7 @@ import sats_canon
 import witness as W
 import witness_client as WC
 import witness_service as WS
+import tls_revocation as TR
 
 NOW = 1700000000
 D1 = "11" * 32
@@ -250,6 +251,41 @@ def _revoke_peer_in_crl(pki, cert_path) -> None:
         ca_key,
         ca_cert,
         (peer_cert.serial_number,),
+    )
+
+
+def _slow_ocsp_url():
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+    listener.settimeout(5)
+    port = listener.getsockname()[1]
+
+    def run():
+        try:
+            conn, _addr = listener.accept()
+            with conn:
+                conn.settimeout(3)
+                try:
+                    conn.recv(4096)
+                except OSError:
+                    pass
+                time.sleep(3)
+        except Exception:
+            pass
+        finally:
+            listener.close()
+
+    threading.Thread(target=run, daemon=True).start()
+    return f"http://127.0.0.1:{port}/ocsp"
+
+
+def _slow_ocsp_policy(pki):
+    return TR.TLSRevocationPolicy(
+        crl_file=Path(str(pki["ca_cert"]) + ".crl"),
+        issuer_cert_file=pki["ca_cert"],
+        ocsp_url=_slow_ocsp_url(),
+        ocsp_timeout=3.0,
     )
 
 
@@ -972,6 +1008,50 @@ def test_witness_server_refuses_revoked_client_certificate(tmp_path):
         client = _client(pki, server.port, witness.public)
         with pytest.raises(WC.WitnessClientError):
             client.anchor("broker-audit", 1, D1)
+        assert witness.head("broker-audit") is None
+    finally:
+        server.stop()
+
+
+def test_witness_client_deadline_bounds_slow_ocsp_lookup(tmp_path):
+    pki = _pki(tmp_path)
+    witness = _witness(tmp_path)
+    server = _server(witness, pki)
+    server.start()
+    try:
+        client = _client(
+            pki,
+            server.port,
+            witness.public,
+            timeout=0.5,
+            revocation=_slow_ocsp_policy(pki),
+        )
+        started = time.monotonic()
+        with pytest.raises(WC.WitnessClientError):
+            client.anchor("broker-audit", 1, D1)
+        assert time.monotonic() - started < 1.2
+        assert witness.head("broker-audit") is None
+    finally:
+        server.stop()
+
+
+def test_witness_server_request_deadline_bounds_slow_ocsp_lookup(tmp_path):
+    pki = _pki(tmp_path)
+    witness = _witness(tmp_path)
+    server = _server(
+        witness,
+        pki,
+        request_timeout=0.5,
+        max_connections=1,
+        revocation=_slow_ocsp_policy(pki),
+    )
+    server.start()
+    try:
+        client = _client(pki, server.port, witness.public)
+        started = time.monotonic()
+        with pytest.raises(WC.WitnessClientError):
+            client.anchor("broker-audit", 1, D1)
+        assert time.monotonic() - started < 1.2
         assert witness.head("broker-audit") is None
     finally:
         server.stop()

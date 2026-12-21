@@ -52,11 +52,13 @@ the listener.
 
 OCSP is optional and configured with `ocsp_url` on the policy. When configured,
 a signed request is posted to the responder over HTTP or HTTPS with a total
-deadline and bounded response; the response must be `SUCCESSFUL`, bind the peer
+deadline bounded by both the policy's `ocsp_timeout` and the remaining
+transport exchange/request budget, and a bounded response; the response must be `SUCCESSFUL`, bind the peer
 serial, have a fresh `thisUpdate`/`nextUpdate` window, carry a valid responder
 signature under the trusted issuer key, and return `GOOD`. `REVOKED`, `UNKNOWN`,
-malformed data, non-200 HTTP status, timeout, network failure or a bad signature
-fails closed and never falls back to the CRL result. Delegated OCSP responder
+malformed data, an unrecognised signature algorithm, non-200 HTTP status,
+timeout, network failure or a bad signature fails closed and never falls back
+to the CRL result. Delegated OCSP responder
 certificates are not accepted in this slice; the responder must sign with the
 issuer CA key. HTTPS responder connections use the platform trust store.
 

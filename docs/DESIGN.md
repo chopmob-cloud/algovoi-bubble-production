@@ -98,11 +98,12 @@ topology. Those are Phase 2/3/4 controls.
   the signed requests and pinned broker response checks still apply.
 
 This is a software signing fixture and local Unix/TLS transports, not an HSM or
-a complete production deployment. CRL/OCSP revocation and the KMS/PKCS#11
-signer adapters remain open; the remote witness channel is built in
-`witness_client.py` and `witness_service.py`. The profile's broker declarations
-still require a production deployment to operate the broker and signer outside
-custodian hosts.
+a complete production deployment. Broker and witness TLS revocation use a
+mandatory fresh CRL and optional fail-closed OCSP; the KMS/PKCS#11 signer
+adapters, delegated OCSP responders and live certificate rotation remain open;
+the remote witness channel is built in `witness_client.py` and
+`witness_service.py`. The profile's broker declarations still require a
+production deployment to operate the broker and signer outside custodian hosts.
 
 ## Phase 3: witness, ceremony and rotation
 
@@ -179,8 +180,8 @@ probe can exercise the complete path rather than only isolated modules.
   proposal) is not implemented: a bug could burn an era and it conflicts with
   destruction-by-quorum semantics.
 - Running the witness as an independently operated third-party service,
-  threshold custody of the germline key, CRL/OCSP transport revocation and a
-  production signer integration are deployment work; the TLS witness service is
-  operationally separate packaging, the in-process witness, single in-memory
-  key pairs, Unix/TLS reference transports and software signer here are
-  reference seams, not production assurance.
+  threshold custody of the germline key, delegated OCSP responders, hot
+  certificate reload and a production signer integration are deployment work;
+  the TLS witness service is operationally separate packaging, the in-process
+  witness, single in-memory key pairs, Unix/TLS reference transports and
+  software signer here are reference seams, not production assurance.

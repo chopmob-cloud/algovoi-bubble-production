@@ -214,7 +214,8 @@ class WitnessClient:
                 ) as tls:
                     tls.settimeout(_remaining_timeout(deadline))
                     self._revocation.check_peer_certificate(
-                        tls.getpeercert(binary_form=True)
+                        tls.getpeercert(binary_form=True),
+                        timeout=_remaining_timeout(deadline),
                     )
                     tls.sendall(data)
                     chunks = []

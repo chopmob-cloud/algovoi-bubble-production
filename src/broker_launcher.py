@@ -58,6 +58,13 @@ def parse_config(environ) -> BrokerConfig:
         value = environ.get(name)
         if type(value) is not str or not value.strip():
             raise LauncherError(f"missing configuration: {name}")
+    if any(
+        key.startswith("BUBBLE_BROKER_PKCS11_")
+        or key == "BUBBLE_BROKER_SIGNER_BACKEND"
+        for key in environ
+        if (environ.get(key) or "").strip()
+    ):
+        raise LauncherError("signer backend configuration is not wired in this launcher")
     try:
         uid = int(environ["BUBBLE_BROKER_ALLOWED_UID"])
         max_bytes = int(environ.get("BUBBLE_BROKER_MAX_REQUEST_BYTES", "65536"))
@@ -66,12 +73,28 @@ def parse_config(environ) -> BrokerConfig:
     if uid < 0 or max_bytes <= 0 or max_bytes > 65536:
         raise LauncherError("invalid UID or request bound")
     endpoint = environ["BUBBLE_WITNESS_ENDPOINT"].strip()
-    host, sep, port_text = endpoint.rpartition(":")
-    if not sep or not host or not port_text.isdigit():
+    if any(ch.isspace() for ch in endpoint) or not endpoint:
+        raise LauncherError("witness endpoint must not contain whitespace")
+    if endpoint.startswith("["):
+        host, sep, rest = endpoint[1:].partition("]")
+        if not sep or not rest.startswith(":"):
+            raise LauncherError("witness endpoint must be host:port")
+        port_text = rest[1:]
+        if not host or ":" not in host:
+            raise LauncherError("bracketed endpoint must be an IPv6 address")
+    else:
+        host, sep, port_text = endpoint.rpartition(":")
+        if not sep or not host or ":" in host or "[" in host or "]" in host:
+            raise LauncherError("witness endpoint must be host:port")
+    if not port_text.isdigit():
         raise LauncherError("witness endpoint must be host:port")
     wport = int(port_text)
     if not (1 <= wport <= 65535):
         raise LauncherError("witness port out of range")
+    if host in ("*", "0.0.0.0", "::"):
+        raise LauncherError("wildcard witness endpoints are not allowed")
+    if any(ch.isspace() for ch in host):
+        raise LauncherError("witness host must not contain whitespace")
     server_name = environ.get("BUBBLE_WITNESS_SERVER_NAME", host).strip() or host
     caller_id = environ.get("BUBBLE_BROKER_CALLER_ID", "bubble-broker").strip()
     if not caller_id:

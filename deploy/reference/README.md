@@ -36,7 +36,10 @@ HSM.
   `BUBBLE_BROKER_CALLERS_FILE`, `BUBBLE_WITNESS_ENDPOINT`,
   `BUBBLE_WITNESS_CA_FILE`, `BUBBLE_WITNESS_CERTFILE`,
   `BUBBLE_WITNESS_KEYFILE` and `BUBBLE_WITNESS_ANCHOR_PUBLIC_FILE`, and binds
-  only the Unix socket.
+  only the Unix socket. The anchor public file is JSON with schema
+  `bubble-production-anchor-public-v1` and fields `classical_public_hex` and
+  `pqc_public_hex`. Signer backend variables are rejected by this reference
+  launcher, not silently ignored.
 
 ## Encrypted data volume
 

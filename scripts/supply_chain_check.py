@@ -300,6 +300,19 @@ def main() -> int:
                 if names_first != names_second or not names_first:
                     failures.append("rebuild produced a different artefact set")
                 else:
+                    audit = subprocess.run(
+                        [sys.executable, str(ROOT / "scripts" / "artifact_audit.py"),
+                         str(first)],
+                        cwd=ROOT,
+                        capture_output=True,
+                        text=True,
+                    )
+                    if audit.returncode != 0:
+                        failures.append(
+                            "artefact audit failed: " + (audit.stdout + audit.stderr).strip()
+                        )
+                    else:
+                        print("ARTEFACT_AUDIT ok")
                     for name in names_first:
                         a = hashlib.sha256((first / name).read_bytes()).hexdigest()
                         b = hashlib.sha256((second / name).read_bytes()).hexdigest()

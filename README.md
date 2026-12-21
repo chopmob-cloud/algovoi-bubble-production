@@ -6,7 +6,7 @@ KDF, the seal format, or the independent I9 destruction path.
 
 **Status:** local prototype, unpublished, not part of the v1.0.0 release or its
 evidence bundle. It requires Bubble v1.0.0 source on `PYTHONPATH` (the frozen
-tree at `C:/algo/bubble-v091/src` here).
+tree checked out beside this repository).
 
 ## Slices
 
@@ -141,7 +141,7 @@ tree at `C:/algo/bubble-v091/src` here).
 ## Test and build
 
 ```bash
-# Python 3.12 with cryptography 51.x; BUBBLE_SRC defaults to C:/algo/bubble-v091/src
+# Python 3.12 with cryptography 51.x; BUBBLE_SRC points at the frozen Bubble v1.0.0 src tree
 python -m pytest -q
 python scripts/mutation_check.py
 python -m build --no-isolation

@@ -34,6 +34,11 @@ The check performs four steps:
 runtime dependency closure and is regenerated when `requirements.lock`
 changes.
 
+After the build, `scripts/artifact_audit.py` inspects both artefacts. It
+rejects test, evidence or deploy paths in the sdist (the sdist prunes them via
+`MANIFEST.in`), local filesystem path markers, and private-key markers. The
+gate prints `ARTEFACT_AUDIT ok` only when both artefacts pass.
+
 The build and scan gate is local only. No artefact is published to PyPI, no
 new Bubble version or tag is created, and the frozen v1.0.0 release assets are
 not changed.

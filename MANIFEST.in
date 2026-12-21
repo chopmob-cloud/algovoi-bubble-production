@@ -1,0 +1,8 @@
+prune tests
+prune evidence
+prune deploy
+recursive-exclude tests *
+recursive-exclude evidence *
+recursive-exclude deploy *
+global-exclude *.py[cod]
+global-exclude __pycache__

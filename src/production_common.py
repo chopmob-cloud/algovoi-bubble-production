@@ -12,7 +12,7 @@ from dataclasses import dataclass
 import hashlib
 from typing import Any
 
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
 try:  # I10: never silently degrade to a classical-only signature.
     from cryptography.hazmat.primitives.asymmetric import mldsa as _mldsa
@@ -88,6 +88,26 @@ class HybridKeyPair:
     @classmethod
     def generate(cls) -> "HybridKeyPair":
         return cls()
+
+    @classmethod
+    def from_private_seeds(cls, classical_seed: bytes, pqc_seed: bytes) -> "HybridKeyPair":
+        """Reconstruct a hybrid key pair from 32-byte raw seeds; never log them."""
+        if not _MLDSA_AVAILABLE:
+            raise CryptoUnavailableError(
+                "ML-DSA-65 unavailable; refusing classical-only fallback (I10)"
+            )
+        if type(classical_seed) is not bytes or len(classical_seed) != 32:
+            raise CryptoError("classical seed must be 32 bytes")
+        if type(pqc_seed) is not bytes or len(pqc_seed) != 32:
+            raise CryptoError("PQC seed must be 32 bytes")
+        obj = cls.__new__(cls)
+        obj._classical = Ed25519PrivateKey.from_private_bytes(classical_seed)
+        obj._pqc = SB.pqc_key_from_seed(pqc_seed)
+        obj._public = HybridPublicKey(
+            obj._classical.public_key().public_bytes_raw(),
+            obj._pqc.public_key().public_bytes_raw(),
+        )
+        return obj
 
     @property
     def public(self) -> HybridPublicKey:

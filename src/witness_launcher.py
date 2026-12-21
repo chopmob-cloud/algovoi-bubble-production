@@ -1,0 +1,143 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Reference witness launcher configuration and process entrypoint."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import os
+import signal
+import threading
+
+import key_store
+from witness import Witness
+from witness_service import WitnessTLSServer
+
+_REQUIRED = (
+    "BUBBLE_WITNESS_KEY_FILE",
+    "BUBBLE_WITNESS_STATE_PATH",
+    "BUBBLE_WITNESS_HOST",
+    "BUBBLE_WITNESS_BROKER_HOST",
+    "BUBBLE_WITNESS_BIND_HOST",
+    "BUBBLE_WITNESS_PORT",
+    "BUBBLE_WITNESS_CERTFILE",
+    "BUBBLE_WITNESS_KEYFILE",
+    "BUBBLE_WITNESS_CLIENT_CA_FILE",
+    "BUBBLE_WITNESS_ALLOWED_CALLERS",
+)
+
+
+class LauncherError(ValueError):
+    """Raised for invalid launcher configuration."""
+
+
+@dataclass(frozen=True)
+class WitnessConfig:
+    key_file: str
+    state_path: str
+    host: str
+    broker_host: str
+    bind_host: str
+    port: int
+    certfile: str
+    keyfile: str
+    client_ca_file: str
+    allowed_callers: tuple[str, ...]
+    key_id: str = "witness-1"
+    request_timeout: float = 5.0
+    max_connections: int = 16
+    memlock: bool = True
+
+    def __repr__(self) -> str:
+        return "WitnessConfig(<paths, key material and environment hidden>)"
+
+
+def parse_config(environ) -> WitnessConfig:
+    if not isinstance(environ, dict):
+        raise LauncherError("environment must be a mapping")
+    for name in _REQUIRED:
+        value = environ.get(name)
+        if type(value) is not str or not value.strip():
+            raise LauncherError(f"missing configuration: {name}")
+    try:
+        port = int(environ["BUBBLE_WITNESS_PORT"])
+        timeout = float(environ.get("BUBBLE_WITNESS_REQUEST_TIMEOUT", "5.0"))
+        max_conn = int(environ.get("BUBBLE_WITNESS_MAX_CONNECTIONS", "16"))
+        memlock = environ.get("BUBBLE_WITNESS_MEMLOCK", "1") not in ("0", "false", "False")
+    except (TypeError, ValueError):
+        raise LauncherError("invalid numeric configuration") from None
+    callers_raw = environ["BUBBLE_WITNESS_ALLOWED_CALLERS"]
+    callers = tuple(part.strip() for part in callers_raw.split(",") if part.strip())
+    if not callers:
+        raise LauncherError("allowed callers must not be empty")
+    return WitnessConfig(
+        key_file=environ["BUBBLE_WITNESS_KEY_FILE"].strip(),
+        state_path=environ["BUBBLE_WITNESS_STATE_PATH"].strip(),
+        host=environ["BUBBLE_WITNESS_HOST"].strip(),
+        broker_host=environ["BUBBLE_WITNESS_BROKER_HOST"].strip(),
+        bind_host=environ["BUBBLE_WITNESS_BIND_HOST"].strip(),
+        port=port,
+        certfile=environ["BUBBLE_WITNESS_CERTFILE"].strip(),
+        keyfile=environ["BUBBLE_WITNESS_KEYFILE"].strip(),
+        client_ca_file=environ["BUBBLE_WITNESS_CLIENT_CA_FILE"].strip(),
+        allowed_callers=callers,
+        key_id=environ.get("BUBBLE_WITNESS_KEY_ID", "witness-1").strip() or "witness-1",
+        request_timeout=timeout,
+        max_connections=max_conn,
+        memlock=memlock,
+    )
+
+
+def lock_memory() -> None:
+    if os.name != "posix":
+        return
+    try:
+        import ctypes
+
+        libc = ctypes.CDLL(None, use_errno=True)
+        # MCL_CURRENT|MCL_FUTURE = 1|2
+        if libc.mlockall(3) != 0:
+            raise OSError(ctypes.get_errno(), "mlockall refused")
+    except Exception:
+        raise LauncherError("memory locking failed; refusing to start") from None
+
+
+def build(config: WitnessConfig) -> WitnessTLSServer:
+    keypair = key_store.load_hybrid_keypair(config.key_file)
+    witness = Witness(
+        keypair,
+        config.state_path,
+        host=config.host,
+        broker_host=config.broker_host,
+        key_id=config.key_id,
+    )
+    return WitnessTLSServer(
+        witness,
+        config.bind_host,
+        config.port,
+        certfile=config.certfile,
+        keyfile=config.keyfile,
+        client_ca_file=config.client_ca_file,
+        allowed_callers=config.allowed_callers,
+        request_timeout=config.request_timeout,
+        max_connections=config.max_connections,
+    )
+
+
+def main(environ=None) -> int:
+    config = parse_config(dict(os.environ if environ is None else environ))
+    if config.memlock:
+        lock_memory()
+    server = build(config)
+    stop = threading.Event()
+
+    def _stop(signum, frame):
+        stop.set()
+
+    signal.signal(signal.SIGTERM, _stop)
+    signal.signal(signal.SIGINT, _stop)
+    server.start()
+    try:
+        while not stop.wait(1.0):
+            pass
+    finally:
+        server.stop()
+    return 0

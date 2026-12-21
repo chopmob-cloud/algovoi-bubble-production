@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: Apache-2.0
+from __future__ import annotations
+
+import pytest
+
+import witness_launcher as WL
+
+BASE = {
+    "BUBBLE_WITNESS_KEY_FILE": "/etc/bubble-witness/witness.key",
+    "BUBBLE_WITNESS_STATE_PATH": "/var/lib/bubble-witness/witness.json",
+    "BUBBLE_WITNESS_HOST": "witness-host",
+    "BUBBLE_WITNESS_BROKER_HOST": "broker-host",
+    "BUBBLE_WITNESS_BIND_HOST": "0.0.0.0",
+    "BUBBLE_WITNESS_PORT": "8443",
+    "BUBBLE_WITNESS_CERTFILE": "/etc/bubble-witness/tls/server.pem",
+    "BUBBLE_WITNESS_KEYFILE": "/etc/bubble-witness/tls/server.key",
+    "BUBBLE_WITNESS_CLIENT_CA_FILE": "/etc/bubble-witness/tls/client-ca.pem",
+    "BUBBLE_WITNESS_ALLOWED_CALLERS": "app-a, app-b",
+}
+
+
+def test_parse_config_parses_callers_and_defaults():
+    cfg = WL.parse_config(dict(BASE))
+    assert cfg.port == 8443
+    assert cfg.allowed_callers == ("app-a", "app-b")
+    assert cfg.request_timeout == 5.0
+    assert cfg.max_connections == 16
+    assert cfg.memlock is True
+    assert "hidden" in repr(cfg)
+
+
+def test_parse_config_refuses_missing_and_bad_values():
+    for key in BASE:
+        bad = dict(BASE)
+        bad[key] = ""
+        with pytest.raises(WL.LauncherError):
+            WL.parse_config(bad)
+    bad = dict(BASE)
+    bad["BUBBLE_WITNESS_PORT"] = "not-a-port"
+    with pytest.raises(WL.LauncherError):
+        WL.parse_config(bad)
+    bad = dict(BASE)
+    bad["BUBBLE_WITNESS_ALLOWED_CALLERS"] = " , "
+    with pytest.raises(WL.LauncherError):
+        WL.parse_config(bad)
+    with pytest.raises(WL.LauncherError):
+        WL.parse_config([])
+
+
+def test_lock_memory_refuses_on_posix_failure(monkeypatch):
+    if WL.os.name != "posix":
+        pytest.skip("POSIX-only lock check")
+    import ctypes
+
+    monkeypatch.setattr(ctypes, "CDLL", lambda *a, **k: (_ for _ in ()).throw(OSError()))
+    with pytest.raises(WL.LauncherError):
+        WL.lock_memory()

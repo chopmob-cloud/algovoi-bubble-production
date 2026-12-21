@@ -32,6 +32,7 @@ py-modules = [
     "production_metrics",
     "metrics_http",
     "key_store",
+    "witness_launcher",
     "era_production_flow",
     "audit_log",
     "witness",

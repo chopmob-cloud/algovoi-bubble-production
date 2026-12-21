@@ -86,7 +86,7 @@ def parse_config(environ) -> BrokerConfig:
         host, sep, port_text = endpoint.rpartition(":")
         if not sep or not host or ":" in host or "[" in host or "]" in host:
             raise LauncherError("witness endpoint must be host:port")
-    if not port_text.isdigit():
+    if not (port_text.isascii() and port_text.isdigit()):
         raise LauncherError("witness endpoint must be host:port")
     wport = int(port_text)
     if not (1 <= wport <= 65535):

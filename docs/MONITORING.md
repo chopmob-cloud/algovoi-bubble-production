@@ -21,7 +21,7 @@ interface or Unix socket and must not be exposed on the witness/public port.
 Wired in the reference runtime so far: broker refusals, rate-limit hits and
 `clock_skew_seconds` (`BrokerEngine`), witness conflicts/rollbacks (`Witness`),
 audit anchor and chain verification failures (`AuditLog`), and ceremony worker
-latency (`Ceremony`). The broker and witness launchers
+latency (`CeremonyCoordinator`). The broker and witness launchers
 start the optional read-only exporter on `BUBBLE_BROKER_METRICS_HOST/PORT` and
 `BUBBLE_WITNESS_METRICS_HOST/PORT` and stop it on listener shutdown.
 

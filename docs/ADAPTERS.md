@@ -51,10 +51,20 @@ that use `broker_service.SoftwareSigner` keep the same class, re-exported from
 - The broker does not import vendor KMS or PKCS#11 libraries into the caller
   process; later adapters must keep provider failures inside the adapter.
 
+## Stage 3 capability gate
+
+Decision D1 selects PKCS#11/SoftHSM first. The Stage 3 capability probe found
+that SoftHSM 2.6.1 supports Ed25519 (`EDDSA`, `EC-EDWARDS-KEY-PAIR-GEN`) but
+does not advertise an ML-DSA-65 mechanism, so the adapter uses a composite
+signer facade with one PKCS#11 classical key reference and a separate genuine
+ML-DSA-65 backend. The probe, versions and design decision are recorded in
+`docs/SIGNER-CAPABILITY.md`.
+
 ## Not yet built
 
+- The composite PKCS#11/hybrid signer adapter implementation and its contract
+  tests; the capability gate and design are recorded above.
 - KMS adapter and provider capability check for Ed25519 plus ML-DSA-65.
-- PKCS#11 or SoftHSM adapter.
 
 The remote witness client and separately operated TLS witness service are built
 and documented in `WITNESS-TRANSPORT.md`. The TLS 1.3 mutual-authentication

@@ -101,7 +101,9 @@ and clock skew beyond the configured skew window. Labels must not include
 secrets, key material, message plaintext, nonces or provider credentials.
 A monitoring gap or lost scrape target is an incident, not a silent state.
 Run `deploy/reference/check_hardening.sh` on both hosts at deploy and after
-any unit change; require `REFERENCE_HARDENING_UNITS_OK`.
+any unit change; require `REFERENCE_HARDENING_UNITS_OK`. The metric allowlist,
+labels and alert rules are in `docs/MONITORING.md` and
+`deploy/reference/monitoring/alerts.yml`.
 
 ## Operational drills to record
 

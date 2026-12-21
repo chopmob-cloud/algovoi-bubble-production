@@ -1,0 +1,60 @@
+groups:
+  - name: bubble-production
+    rules:
+      - alert: BubbleBrokerRefusalSpike
+        expr: increase(broker_refusals_total[5m]) > 5
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Broker refusals increased"
+          description: "Check reason label counts; do not log secrets or payloads."
+      - alert: BubbleBrokerRateLimit
+        expr: increase(broker_rate_limit_hits_total[5m]) > 10
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Broker rate-limit hits increased"
+      - alert: BubbleAnchorFailure
+        expr: increase(anchor_failures_total[5m]) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Witness/anchor failure; privileged operations must fail closed"
+      - alert: BubbleWitnessConflict
+        expr: increase(witness_conflicts_total[5m]) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Witness conflict or rollback evidence; preserve logs"
+      - alert: BubbleAuditChainFailure
+        expr: increase(audit_chain_failures_total[5m]) > 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Audit-chain verification failure; stop privileged operations"
+      - alert: BubbleAuditBacklog
+        expr: audit_backlog_records > 100
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Audit backlog above threshold"
+      - alert: BubbleClockSkew
+        expr: abs(clock_skew_seconds) > 60
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Clock skew beyond the configured authority window"
+      - alert: BubbleCeremonySlow
+        expr: ceremony_latency_seconds > 30
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Ceremony latency elevated"

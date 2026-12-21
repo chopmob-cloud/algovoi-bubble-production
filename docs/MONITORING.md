@@ -1,0 +1,22 @@
+# Monitoring contract (Stage 4)
+
+`src/production_metrics.py` defines the bounded metric allowlist and exposes a
+secret-free Prometheus text renderer. `deploy/reference/monitoring/alerts.yml`
+gives the alert rules for the required signals:
+
+- `broker_refusals_total{reason=...}`
+- `broker_rate_limit_hits_total`
+- `anchor_failures_total`
+- `witness_conflicts_total`
+- `audit_chain_failures_total`
+- `ceremony_latency_seconds`
+- `audit_backlog_records`
+- `clock_skew_seconds`
+
+Labels are bounded to `reason`; do not add caller identities, payloads, nonces,
+keys or provider credentials. A lost scrape target, missing alert route or
+disabled rule is an incident. The exporter must be bound to a management
+interface or Unix socket and must not be exposed on the witness/public port.
+
+Stage 4 still requires wiring these counters into the broker/witness runtime,
+an operator bootstrap, a live scrape check and drill evidence.

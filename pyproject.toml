@@ -29,6 +29,7 @@ py-modules = [
     "amphibious_quorum",
     "surfacing",
     "production_profile",
+    "production_metrics",
     "era_production_flow",
     "audit_log",
     "witness",

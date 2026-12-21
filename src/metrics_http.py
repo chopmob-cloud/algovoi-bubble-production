@@ -30,15 +30,26 @@ class MetricsHTTPServer:
 
         class Handler(BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
+            server_version = "bubble-metrics"
+            sys_version = ""
 
             def log_message(self, format, *args):  # noqa: A002
                 return
 
-            def _send(self, code: int, body: bytes, content_type: str) -> None:
+            def _send(
+                self,
+                code: int,
+                body: bytes,
+                content_type: str,
+                *,
+                allow: bool = False,
+            ) -> None:
                 self.send_response(code)
                 self.send_header("Content-Type", content_type)
                 self.send_header("Content-Length", str(len(body)))
                 self.send_header("Cache-Control", "no-store")
+                if allow:
+                    self.send_header("Allow", "GET, HEAD")
                 self.end_headers()
                 if self.command != "HEAD":
                     self.wfile.write(body)
@@ -54,7 +65,12 @@ class MetricsHTTPServer:
                 self.do_GET()
 
             def _refuse(self):
-                self._send(405, b"method not allowed\n", "text/plain; charset=utf-8")
+                self._send(
+                    405,
+                    b"method not allowed\n",
+                    "text/plain; charset=utf-8",
+                    allow=True,
+                )
 
             do_POST = _refuse
             do_PUT = _refuse

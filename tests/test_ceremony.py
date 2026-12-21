@@ -12,6 +12,7 @@ import pytest
 
 import bubble_life as BL
 import ceremony as CE
+import production_metrics as PM
 import era_custody as EC
 import era_kdf as EK
 import germline_soma as GS
@@ -81,11 +82,12 @@ def _operation(split, request, *, plaintext=b"ceremony-secret", blob=None):
     }
 
 
-def _coordinator(tmp_path, domain_keys, *, k=2, clock=lambda: NOW):
+def _coordinator(tmp_path, domain_keys, *, k=2, clock=lambda: NOW, metrics=None):
     return CE.CeremonyCoordinator(
         _policy(domain_keys, k=k),
         tmp_path / "ceremony-state.json",
         clock=clock,
+        metrics=metrics,
     )
 
 
@@ -93,7 +95,7 @@ def test_ceremony_derives_era_key_in_subprocess_without_returning_root(tmp_path)
     root, split = _split()
     keys, domain_keys = _domains()
     request = _request(root_commitment=split["metadata"]["root_commitment"])
-    coordinator = _coordinator(tmp_path, domain_keys)
+    coordinator = _coordinator(tmp_path, domain_keys, metrics=PM.ProductionMetrics())
     result = coordinator.execute(
         request,
         _approvals(request, keys),
@@ -110,6 +112,8 @@ def test_ceremony_derives_era_key_in_subprocess_without_returning_root(tmp_path)
     assert bytes.fromhex(result["era_key"]) == expected
     serialized = json.dumps(result)
     assert root.hex() not in serialized
+    rendered = coordinator._metrics.render_prometheus()
+    assert "ceremony_latency_seconds " in rendered
     assert "root" not in result
 
 

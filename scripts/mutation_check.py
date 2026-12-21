@@ -705,7 +705,7 @@ MUTATIONS.extend(
         {
             "id": "broker-skip-stale-request",
             "file": "src/broker_service.py",
-            "old": "        if abs(now - created_at) > self._max_clock_skew:",
+            "old": "        if skew > self._max_clock_skew:",
             "new": "        if False:",
             "test": "tests/test_broker_service.py::test_auth_and_policy_refusals_fail_closed_and_are_audited",
         },

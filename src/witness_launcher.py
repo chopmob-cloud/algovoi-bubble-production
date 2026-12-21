@@ -45,6 +45,8 @@ class WitnessConfig:
     request_timeout: float = 5.0
     max_connections: int = 16
     memlock: bool = True
+    metrics_host: str = ""
+    metrics_port: int = 0
 
     def __repr__(self) -> str:
         return "WitnessConfig(<paths, key material and environment hidden>)"
@@ -64,6 +66,17 @@ def parse_config(environ) -> WitnessConfig:
         memlock = environ.get("BUBBLE_WITNESS_MEMLOCK", "1") not in ("0", "false", "False")
     except (TypeError, ValueError):
         raise LauncherError("invalid numeric configuration") from None
+    metrics_host = environ.get("BUBBLE_WITNESS_METRICS_HOST", "").strip()
+    metrics_port_text = environ.get("BUBBLE_WITNESS_METRICS_PORT", "").strip()
+    metrics_port = 0
+    if metrics_host or metrics_port_text:
+        if not metrics_host or not metrics_port_text:
+            raise LauncherError("metrics host and port must be set together")
+        if not (metrics_port_text.isascii() and metrics_port_text.isdigit()):
+            raise LauncherError("metrics port must be numeric")
+        metrics_port = int(metrics_port_text)
+        if not (1 <= metrics_port <= 65535):
+            raise LauncherError("metrics port out of range")
     callers_raw = environ["BUBBLE_WITNESS_ALLOWED_CALLERS"]
     callers = tuple(part.strip() for part in callers_raw.split(",") if part.strip())
     if not callers:
@@ -83,6 +96,8 @@ def parse_config(environ) -> WitnessConfig:
         request_timeout=timeout,
         max_connections=max_conn,
         memlock=memlock,
+        metrics_host=metrics_host,
+        metrics_port=metrics_port,
     )
 
 
@@ -100,7 +115,13 @@ def lock_memory() -> None:
         raise LauncherError("memory locking failed; refusing to start") from None
 
 
-def build(config: WitnessConfig) -> WitnessTLSServer:
+def build(config: WitnessConfig, metrics=None) -> WitnessTLSServer:
+    from production_metrics import ProductionMetrics
+
+    if metrics is None:
+        metrics = ProductionMetrics()
+    if not isinstance(metrics, ProductionMetrics):
+        raise LauncherError("metrics must be a ProductionMetrics")
     keypair = key_store.load_hybrid_keypair(config.key_file)
     witness = Witness(
         keypair,
@@ -108,8 +129,9 @@ def build(config: WitnessConfig) -> WitnessTLSServer:
         host=config.host,
         broker_host=config.broker_host,
         key_id=config.key_id,
+        metrics=metrics,
     )
-    return WitnessTLSServer(
+    server = WitnessTLSServer(
         witness,
         config.bind_host,
         config.port,
@@ -120,6 +142,8 @@ def build(config: WitnessConfig) -> WitnessTLSServer:
         request_timeout=config.request_timeout,
         max_connections=config.max_connections,
     )
+    server.metrics = metrics
+    return server
 
 
 def main(environ=None) -> int:
@@ -128,6 +152,14 @@ def main(environ=None) -> int:
         lock_memory()
     server = build(config)
     stop = threading.Event()
+    metrics_server = None
+    if config.metrics_host:
+        from metrics_http import MetricsHTTPServer
+
+        metrics_server = MetricsHTTPServer(
+            server.metrics, config.metrics_host, config.metrics_port
+        )
+        metrics_server.start()
 
     def _stop(signum, frame):
         stop.set()
@@ -140,4 +172,6 @@ def main(environ=None) -> int:
             pass
     finally:
         server.stop()
+        if metrics_server is not None:
+            metrics_server.stop()
     return 0

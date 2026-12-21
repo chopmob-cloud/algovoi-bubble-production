@@ -18,6 +18,8 @@ import re
 import threading
 from typing import Any
 
+from production_metrics import MetricsError, ProductionMetrics
+
 try:
     import fcntl
 except ImportError:  # pragma: no cover - Windows
@@ -111,7 +113,11 @@ class Witness:
         host: str,
         broker_host: str,
         key_id: str = "witness-1",
+        metrics: ProductionMetrics | None = None,
     ) -> None:
+        if metrics is not None and not isinstance(metrics, ProductionMetrics):
+            raise WitnessError("metrics must be a ProductionMetrics")
+        self._metrics = metrics
         if not isinstance(keypair, HybridKeyPair):
             raise WitnessError("witness keypair must be a HybridKeyPair")
         if not isinstance(host, str) or not _TOKEN_RE.match(host):
@@ -138,6 +144,13 @@ class Witness:
     @property
     def anchor_id(self) -> str:
         return self._key_id
+
+    def _count_conflict(self, label: str) -> None:
+        if self._metrics is not None:
+            try:
+                self._metrics.inc("witness_conflicts_total", reason=label)
+            except MetricsError:
+                pass
 
     def __repr__(self) -> str:
         return "Witness(<private key hidden>)"
@@ -217,12 +230,15 @@ class Witness:
                 else:
                     current_sequence = current["sequence"]
                     if sequence < current_sequence:
+                        self._count_conflict("head_conflict")
                         raise WitnessRollbackError("witness head rollback refused")
                     if sequence == current_sequence:
                         if digest == current["digest"]:
                             return copy.deepcopy(current["receipt"])
+                        self._count_conflict("witness_conflict")
                         raise WitnessConflictError("witness head conflict at sequence")
                     if sequence != current_sequence + 1:
+                        self._count_conflict("head_conflict")
                         raise WitnessRollbackError("witness sequence gap refused")
                     previous_digest = current["digest"]
                 payload = {

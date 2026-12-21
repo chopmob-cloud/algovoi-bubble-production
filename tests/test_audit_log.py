@@ -10,6 +10,7 @@ import pytest
 
 import audit_log as AL
 import production_common as PC
+import production_metrics as PM
 import witness as W
 
 
@@ -195,11 +196,14 @@ def test_audit_anchor_failure_rolls_back_and_does_not_advance_head(tmp_path):
     def failing_anchor(stream_id, sequence, digest):
         raise W.WitnessError("witness unavailable")
 
-    failing = AL.AuditLog(path, keypair, anchor=failing_anchor, clock=lambda: 1)
+    failing = AL.AuditLog(
+        path, keypair, anchor=failing_anchor, clock=lambda: 1, metrics=PM.ProductionMetrics()
+    )
     with pytest.raises(AL.AuditAnchorError):
         _append(failing)
     assert path.read_bytes() == before_bytes
     assert log.head() == before_head
+    assert 'anchor_failures_total{reason="anchor_failure"} 1' in failing._metrics.render_prometheus()
 
     wrong_receipt = AL.AuditLog(
         path,

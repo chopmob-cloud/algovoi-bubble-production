@@ -126,6 +126,15 @@ def _prepare_snapshot(path: str | None) -> tuple[int, str, str] | None:
         return None
     target = Path(path)
     try:
+        info = os.lstat(target)
+    except FileNotFoundError:
+        pass
+    except OSError:
+        raise CeremonyLauncherError("metrics snapshot is not writable") from None
+    else:
+        if not stat.S_ISREG(info.st_mode):
+            raise CeremonyLauncherError("metrics snapshot is not writable")
+    try:
         fd, tmp = tempfile.mkstemp(
             dir=str(target.parent), prefix="." + target.name + ".", suffix=".tmp"
         )
@@ -189,6 +198,12 @@ def run(
     operation = _load_json_object(operation_path, "operation")
     result_fd = None
     result_target = result_file or ""
+    if (
+        result_target
+        and metrics_snapshot
+        and os.path.abspath(result_target) == os.path.abspath(metrics_snapshot)
+    ):
+        raise CeremonyLauncherError("result and snapshot destinations must differ")
     if result_target:
         try:
             result_fd = os.open(

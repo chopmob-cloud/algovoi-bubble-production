@@ -114,6 +114,26 @@ def test_destination_failures_are_refused_before_execution(tmp_path, monkeypatch
             operation_path=operation,
             metrics_snapshot=str(tmp_path / "missing" / "metrics.prom"),
         )
+    with pytest.raises(CL.CeremonyLauncherError):
+        CL.run(
+            policy_path="policy.json",
+            state_path="state.json",
+            request_path=request,
+            approvals_path=approvals,
+            operation_path=operation,
+            metrics_snapshot=str(tmp_path),
+        )
+    same = str(tmp_path / "same.out")
+    with pytest.raises(CL.CeremonyLauncherError):
+        CL.run(
+            policy_path="policy.json",
+            state_path="state.json",
+            request_path=request,
+            approvals_path=approvals,
+            operation_path=operation,
+            metrics_snapshot=same,
+            result_file=same,
+        )
     assert called == []
 
 

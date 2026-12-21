@@ -59,5 +59,30 @@ def test_load_callers_round_trip_and_refuses_unsafe_entries(tmp_path):
     path.write_text(json.dumps(bad), encoding="utf-8")
     with pytest.raises(BL.LauncherError):
         BL.load_callers(str(path))
+    for mutation in (
+        {"operations": {"sign": 1}},
+        {"algorithms": {"a": 1}},
+        {"algorithms": "a"},
+    ):
+        bad = json.loads(json.dumps(entry))
+        bad["callers"][0].update(mutation)
+        path.write_text(json.dumps(bad), encoding="utf-8")
+        with pytest.raises(BL.LauncherError):
+            BL.load_callers(str(path))
     with pytest.raises(BL.LauncherError):
         BL.load_callers(str(tmp_path / "missing.json"))
+
+
+def test_broker_env_example_is_accepted():
+    from pathlib import Path
+
+    example = Path(__file__).resolve().parents[1] / "deploy" / "reference" / "bubble-broker.env.example"
+    env = {}
+    for line in example.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            key, value = line.split("=", 1)
+            env[key] = value
+    cfg = BL.parse_config(env)
+    assert cfg.allowed_uid == 983
+    assert cfg.key_file.endswith("broker.key")

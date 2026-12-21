@@ -114,8 +114,10 @@ tree at `C:/algo/bubble-v091/src` here).
   A missing surfacing record proves only that nothing was submitted.
 - The witness and audit anchor are reference implementations on declared host
   names. The remote witness service adds a TLS 1.3 mutual-authentication
-  channel and pinned-key receipt verification, but the systemd unit is a
-  packaging template without a process wrapper yet; a production deployment
+  channel and pinned-key receipt verification; the systemd unit is a
+  packaging template and ships the reference witness launcher
+  (`deploy/reference/run_witness.py` with `src/witness_launcher.py`), with
+  provisioning and timed drills still Stage 4 work; a production deployment
   must operate the witness on a separately controlled host, account and key.
   It is "operationally separate", not independent or remotely attested, and it
   retains only the latest receipt per stream, not a history.
@@ -148,7 +150,7 @@ bubble-production-check --profile examples/production-profile.json \
   --topology examples/production-topology.json --json
 ```
 
-Expected on Windows: 224 tests pass with 3 skipped (`AF_UNIX` unavailable,
+Expected on Windows: 225 tests pass with 3 skipped (`AF_UNIX` unavailable,
 the POSIX-only private key mode test and the POSIX-only mlock test); the Linux clean-room gate runs both
 skipped paths. The mutation check catches all 224 listed guards and restores
 every source file with a matching SHA-256; the wheel builds locally and

@@ -76,7 +76,10 @@ def load_hybrid_keypair(path: str | os.PathLike[str]) -> PC.HybridKeyPair:
     if target.is_symlink() or _inside_project(target):
         raise KeyStoreError("key file must be outside the project tree and not a symlink")
     try:
-        fd = os.open(target, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        fd = os.open(
+            target,
+            os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0),
+        )
     except OSError:
         raise KeyStoreError("key file is missing or unsafe") from None
     try:

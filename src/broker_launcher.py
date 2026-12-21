@@ -82,13 +82,21 @@ def load_callers(path: str) -> dict[str, CallerPolicy]:
         raise LauncherError("callers must be a non-empty list")
     result: dict[str, CallerPolicy] = {}
     for item in callers:
-        if not isinstance(item, dict) or set(item) != {
-            "caller_id",
-            "classical_public_hex",
-            "pqc_public_hex",
-            "operations",
-            "algorithms",
-        }:
+        if (
+            not isinstance(item, dict)
+            or set(item)
+            != {
+                "caller_id",
+                "classical_public_hex",
+                "pqc_public_hex",
+                "operations",
+                "algorithms",
+            }
+            or type(item["operations"]) is not list
+            or type(item["algorithms"]) is not list
+            or not all(type(x) is str for x in item["operations"])
+            or not all(type(x) is str for x in item["algorithms"])
+        ):
             raise LauncherError("caller entry has unexpected fields")
         try:
             classical = bytes.fromhex(item["classical_public_hex"])

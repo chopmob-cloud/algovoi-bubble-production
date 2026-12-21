@@ -89,14 +89,16 @@ def load_hybrid_keypair(path: str | os.PathLike[str]) -> PC.HybridKeyPair:
         if os.name == "posix" and stat.S_IMODE(st.st_mode) & 0o077:
             raise KeyStoreError("key file must be owner-only (0600)")
         chunks = []
+        total = 0
         while True:
             chunk = os.read(fd, 65536)
             if not chunk:
                 break
+            total += len(chunk)
+            if total > 65536:
+                raise KeyStoreError("key file is too large")
             chunks.append(chunk)
         raw = b"".join(chunks)
-        if len(raw) > 65536:
-            raise KeyStoreError("key file is too large")
         data = json.loads(raw.decode("utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         raise KeyStoreError("key file is unreadable or malformed") from None

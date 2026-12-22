@@ -552,7 +552,15 @@ def test_witness_server_refuses_client_not_in_allowlist(tmp_path):
 def test_witness_server_refuses_caller_id_mismatch(tmp_path):
     pki = _pki(tmp_path)
     witness = _witness(tmp_path)
-    server = _server(witness, pki, allowed=("app-a",))
+    server = _server(
+        witness,
+        pki,
+        allowed=("app-a", "app-b"),
+        stream_grants={
+            "app-a": ("broker-audit",),
+            "app-b": ("broker-audit",),
+        },
+    )
     server.start()
     try:
         client = _client(

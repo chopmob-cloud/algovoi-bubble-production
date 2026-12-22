@@ -37,7 +37,8 @@ requires these environment names, as shown in `witness.env.example`:
 `BUBBLE_WITNESS_HOST`, `BUBBLE_WITNESS_BROKER_HOST`,
 `BUBBLE_WITNESS_BIND_HOST`, `BUBBLE_WITNESS_PORT`,
 `BUBBLE_WITNESS_CERTFILE`, `BUBBLE_WITNESS_KEYFILE`,
-`BUBBLE_WITNESS_CLIENT_CA_FILE`, and `BUBBLE_WITNESS_ALLOWED_CALLERS`.
+`BUBBLE_WITNESS_CLIENT_CA_FILE`, `BUBBLE_WITNESS_ALLOWED_CALLERS`,
+and `BUBBLE_WITNESS_STREAM_GRANTS`.
 The launcher loads the owner-only hybrid key seeds, refuses memory-lock failure
 on Linux, and stops cleanly on SIGTERM/SIGINT.
 

@@ -1,5 +1,6 @@
 # Stage 6 shadow pilot (M5)
 
+DRAFT - NOT ACTIVE
 Status: **planned, not active.** Scaffolding only; see `deploy/pilot/`. D2 (a
 named shadow-pilot adopter and written scope) is undecided, so no pilot has
 started and nothing here is evidence of operation.

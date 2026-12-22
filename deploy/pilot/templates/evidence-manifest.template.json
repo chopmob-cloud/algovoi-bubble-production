@@ -1,0 +1,19 @@
+{
+  "state": "DRAFT - NOT ACTIVE",
+  "pilot_id": "<pilot-id>",
+  "scope_reference": "<scope-document-reference>",
+  "source_revision": "<revision>",
+  "stage5_artefact_id": "<artefact-id>",
+  "items": [
+    {
+      "id": "<evidence-id>",
+      "description": "<description>",
+      "category": "<daily-log | incident | drill | fence-check | audit | backup | review | other>",
+      "captured_on": "<date>",
+      "captured_by": "<name>",
+      "relative_location": "<relative-path-in-evidence-room>",
+      "sha256": "<digest>",
+      "contains_secrets": false
+    }
+  ]
+}

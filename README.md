@@ -163,4 +163,5 @@ Docs: [production hardening overview](docs/PRODUCTION-HARDENING.md),
 [witness authority](docs/WITNESS-AUTHORITY.md),
 [retention](docs/RETENTION.md),
 [non-claims](docs/PRODUCTION-NON-CLAIMS.md),
-[runbook skeleton](docs/OPERATIONS-RUNBOOK.md).
+[runbook skeleton](docs/OPERATIONS-RUNBOOK.md),
+[shadow pilot plan (not active)](docs/SHADOW-PILOT.md).

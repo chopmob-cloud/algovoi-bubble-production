@@ -7,7 +7,7 @@ SRC = ROOT / "src"
 BUBBLE_CORE_COMMIT = "687e762ccd7999ef50aa3e79c8a0a142419d1135"  # pragma: allowlist secret
 BUBBLE_CORE_TAG_POINT = "9335a736b40237807800c98b5391600cac807999"  # pragma: allowlist secret
 BUBBLE_CORE_WHEEL_SHA256 = "631c892c3d20412cedce08fccda2ba92e401096e9fd2cd76c5c76873925df37b"  # pragma: allowlist secret
-BUBBLE_CORE_SOURCE_SHA256 = "7269b57aa219228656f8a5d42376320f0ffc308ef7abd964324c8d2b6d0125d5"  # pragma: allowlist secret
+BUBBLE_CORE_SOURCE_SHA256 = "a4aa03750acadd4369c5ee3623c490c00374dd3cbe34ddf0d8a7c0d6d300274b"  # pragma: allowlist secret
 BUBBLE_SRC_ENV = os.environ.get("BUBBLE_SRC", "")
 if not BUBBLE_SRC_ENV:
     raise RuntimeError(
@@ -19,11 +19,14 @@ import hashlib as _hashlib  # noqa: E402
 
 def _core_source_digest(root: Path) -> str:
     digest = _hashlib.sha256()
-    for path in sorted(root.rglob("*")):
-        if not path.is_file():
-            continue
-        if "__pycache__" in path.parts or path.suffix == ".pyc":
-            continue
+    paths = [
+        path
+        for path in root.rglob("*")
+        if path.is_file()
+        and "__pycache__" not in path.parts
+        and path.suffix != ".pyc"
+    ]
+    for path in sorted(paths, key=lambda item: item.relative_to(root).as_posix()):
         rel = path.relative_to(root).as_posix()
         digest.update(rel.encode("utf-8") + b"\0")
         digest.update(path.read_bytes() + b"\0")

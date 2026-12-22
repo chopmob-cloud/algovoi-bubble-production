@@ -491,14 +491,14 @@ MUTATIONS.extend(
         ),
         _flow_mut(
             "flow-skip-action-quorum",
-            '    if not (quorum_ok and phases_bind):\n        raise EraFlowError("action quorum refused")',
-            '    if False:\n        raise EraFlowError("action quorum refused")',
+            '        if not (quorum_ok and phases_bind):\n            raise EraFlowError("action quorum refused")',
+            '        if False:\n            raise EraFlowError("action quorum refused")',
             "test_era_flow_fails_closed_when_quorum_refused",
         ),
         _flow_mut(
             "flow-skip-rotation-quorum",
-            '    if not (rotation_quorum_ok and rotation_phases_bind):\n        raise EraFlowError("rotation quorum refused")',
-            '    if False:\n        raise EraFlowError("rotation quorum refused")',
+            '        if not (rotation_quorum_ok and rotation_phases_bind):\n            raise EraFlowError("rotation quorum refused")',
+            '        if False:\n            raise EraFlowError("rotation quorum refused")',
             "test_era_flow_fails_closed_when_quorum_refused",
         ),
     ]

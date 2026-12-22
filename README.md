@@ -152,7 +152,8 @@ bubble-production-check --profile examples/production-profile.json \
   --topology examples/production-topology.json --json
 ```
 
-Expected on Windows: 251 tests run: 248 pass with 3 skipped (`AF_UNIX` unavailable,
+Expected on Windows: 251 tests run: 248 pass with 3 skipped (244 passed at the
+`08b9bfe` baseline plus four added tests; `AF_UNIX` unavailable,
 the POSIX-only private key mode test and the POSIX-only mlock test); the Linux clean-room gate runs both
 skipped paths. The mutation check catches all 225 listed guards and restores
 every source file with a matching SHA-256; the wheel builds locally and

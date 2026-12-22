@@ -797,6 +797,7 @@ class BrokerUnixServer:
         self._max_request_bytes = max_request_bytes
         self._max_connection_seconds = float(max_connection_seconds)
         self._slots = threading.BoundedSemaphore(max_connections)
+        self._engine_lock = threading.Lock()
         self._clock = clock
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -845,7 +846,8 @@ class BrokerUnixServer:
                 request = json.loads(line.decode("utf-8"))
             except (UnicodeDecodeError, json.JSONDecodeError):
                 return
-            response = self._engine.handle_request(request)
+            with self._engine_lock:
+                response = self._engine.handle_request(request)
             conn.sendall(sats_canon.canonical_bytes(response) + b"\n")
         except Exception:
             return

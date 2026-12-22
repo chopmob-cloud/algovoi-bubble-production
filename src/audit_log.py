@@ -359,8 +359,16 @@ class AuditLog:
             raise AuditAnchorError("audit pending anchor file is malformed")
         sequence = raw["sequence"]
         digest = raw["digest"]
-        if sequence != self._sequence + 1:
+        if sequence not in (self._sequence, self._sequence + 1):
             raise AuditAnchorError("audit pending anchor sequence does not follow local head")
+        if sequence == self._sequence and digest != self._head:
+            raise AuditAnchorError("audit pending anchor does not match local head")
+        try:
+            line_record = json.loads(raw["line"])
+        except json.JSONDecodeError as exc:
+            raise AuditAnchorError("audit pending anchor line is not JSON") from exc
+        if not isinstance(line_record, dict) or line_record.get("record_hash") != digest:
+            raise AuditAnchorError("audit pending anchor line does not match digest")
         try:
             receipt = self._anchor(self._stream_id, sequence, digest)
             self._validate_anchor(receipt, self._stream_id, sequence, digest)
@@ -368,21 +376,22 @@ class AuditLog:
             if isinstance(exc, AuditAnchorError):
                 raise
             raise AuditAnchorError(f"audit anchor failed: {exc}") from exc
-        line_bytes = raw["line"].encode("utf-8")
-        self._path.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(self._path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-        try:
-            with os.fdopen(fd, "ab") as handle:
-                fd = -1
-                handle.write(line_bytes)
-                handle.flush()
-                os.fsync(handle.fileno())
-        finally:
-            if fd >= 0:
-                os.close(fd)
-        fsync_directory(self._path.parent)
-        self._sequence = sequence
-        self._head = digest
+        if sequence == self._sequence + 1:
+            line_bytes = raw["line"].encode("utf-8")
+            self._path.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(self._path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+            try:
+                with os.fdopen(fd, "ab") as handle:
+                    fd = -1
+                    handle.write(line_bytes)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+            finally:
+                if fd >= 0:
+                    os.close(fd)
+            fsync_directory(self._path.parent)
+            self._sequence = sequence
+            self._head = digest
         self._clear_pending()
 
     def _check_witness_alignment(self) -> None:
@@ -469,26 +478,30 @@ class AuditLog:
             line = sats_canon.canonical_bytes(record) + b"\n"
             self._path.parent.mkdir(parents=True, exist_ok=True)
             size = self._path.stat().st_size if self._path.exists() else 0
-            fd = os.open(
-                self._path,
-                os.O_WRONLY | os.O_CREAT | os.O_APPEND,
-                0o600,
-            )
-            try:
-                try:
-                    os.chmod(self._path, 0o600)
-                except OSError:
-                    pass
-                fsync_directory(self._path.parent)
-                with os.fdopen(fd, "ab") as handle:
-                    fd = -1
-                    handle.write(line)
-                    handle.flush()
-                    os.fsync(handle.fileno())
-            finally:
-                if fd >= 0:
-                    os.close(fd)
             self._write_pending(line, sequence, digest)
+            try:
+                fd = os.open(
+                    self._path,
+                    os.O_WRONLY | os.O_CREAT | os.O_APPEND,
+                    0o600,
+                )
+                try:
+                    try:
+                        os.chmod(self._path, 0o600)
+                    except OSError:
+                        pass
+                    with os.fdopen(fd, "ab") as handle:
+                        fd = -1
+                        handle.write(line)
+                        handle.flush()
+                        os.fsync(handle.fileno())
+                    fsync_directory(self._path.parent)
+                finally:
+                    if fd >= 0:
+                        os.close(fd)
+            except Exception:
+                self._clear_pending()
+                raise
             try:
                 receipt = self._anchor(self._stream_id, sequence, digest)
                 self._validate_anchor(receipt, self._stream_id, sequence, digest)
@@ -503,8 +516,10 @@ class AuditLog:
                         handle.truncate(size)
                         handle.flush()
                         os.fsync(handle.fileno())
+                    fsync_directory(self._path.parent)
                 except OSError:
                     pass
+                self._clear_pending()
                 if isinstance(exc, AuditAnchorError):
                     raise
                 raise AuditAnchorError(f"audit anchor failed: {exc}") from exc

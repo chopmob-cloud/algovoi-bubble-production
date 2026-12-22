@@ -212,23 +212,22 @@ def test_audit_anchor_failure_rolls_back_and_does_not_advance_head(tmp_path):
     assert log.head() == before_head
     assert 'anchor_failures_total{reason="anchor_failure"} 1' in failing._metrics.render_prometheus()
 
-    def wrong_receipt_anchor(stream_id, sequence, digest):
-        return {
+    wrong_receipt = AL.AuditLog(
+        path,
+        keypair,
+        anchor=lambda stream_id, sequence, digest: {
             "anchor_id": "w1",
             "stream_id": stream_id,
             "sequence": sequence,
             "digest": "00" * 32,
-        }
-
+        },
+        clock=lambda: 1,
+    )
     with pytest.raises(AL.AuditAnchorError):
-        AL.AuditLog(
-            path,
-            keypair,
-            anchor=wrong_receipt_anchor,
-            clock=lambda: 1,
-        )
+        _append(wrong_receipt)
     assert path.read_bytes() == before_bytes
     assert log.head() == before_head
+    assert not path.with_name(path.name + ".pending").exists()
 
 
 def test_audit_rejects_malformed_records_and_missing_anchor(tmp_path):
@@ -248,3 +247,26 @@ def test_audit_rejects_malformed_records_and_missing_anchor(tmp_path):
             request_digest="bad",
             outcome="authorized",
         )
+
+
+def test_audit_pending_recovery_accepts_line_already_in_log(tmp_path):
+    witness = _witness(tmp_path)
+    keypair = _keypair()
+    path = tmp_path / "audit.jsonl"
+    log = AL.AuditLog(path, keypair, anchor=witness.anchor, clock=lambda: 1)
+    record = _append(log)
+    digest = record["record_hash"]
+    line = path.read_text(encoding="utf-8")
+    pending = path.with_name(path.name + ".pending")
+    pending.write_text(
+        __import__("json").dumps(
+            {"sequence": 1, "digest": digest, "line": line},
+            sort_keys=True,
+            separators=(",", ":"),
+        ),
+        encoding="utf-8",
+    )
+    restarted = AL.AuditLog(path, keypair, anchor=witness.anchor, clock=lambda: 1)
+    assert not pending.exists()
+    assert restarted.head() == (1, digest)
+    assert len(restarted.verify()) == 1

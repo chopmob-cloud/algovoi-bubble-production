@@ -330,5 +330,10 @@ def test_ceremony_worker_environment_is_allowlisted(monkeypatch):
     monkeypatch.setenv("BUBBLE_TEST_SECRET", "must-not-leak")
     env = CE.worker_environment()
     assert "BUBBLE_TEST_SECRET" not in env
-    assert env["PYTHONPATH"].split("__never__")[0]
-    assert "bubble" in env["PYTHONPATH"].lower() or "algovoi" in env["PYTHONPATH"].lower()
+    from pathlib import Path as _Path
+
+    expected = {
+        str(_Path(CE.__file__).resolve().parent),
+        str(_Path(BL.__file__).resolve().parent),
+    }
+    assert set(env["PYTHONPATH"].split(CE.os.pathsep)) == expected

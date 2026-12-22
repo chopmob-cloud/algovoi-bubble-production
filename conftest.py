@@ -4,10 +4,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 SRC = ROOT / "src"
-BUBBLE_CORE_COMMIT = "687e762ccd7999ef50aa3e79c8a0a142419d1135"  # pragma: allowlist secret
-BUBBLE_CORE_TAG_POINT = "9335a736b40237807800c98b5391600cac807999"  # pragma: allowlist secret
-BUBBLE_CORE_WHEEL_SHA256 = "631c892c3d20412cedce08fccda2ba92e401096e9fd2cd76c5c76873925df37b"  # pragma: allowlist secret
-BUBBLE_CORE_SOURCE_SHA256 = "a4aa03750acadd4369c5ee3623c490c00374dd3cbe34ddf0d8a7c0d6d300274b"  # pragma: allowlist secret
+BUBBLE_CORE_COMMIT = "84a9320e5d60828d1165687fbae96b261fdf3017"  # pragma: allowlist secret
+BUBBLE_CORE_TAG_POINT = "84a9320e5d60828d1165687fbae96b261fdf3017"  # pragma: allowlist secret
+BUBBLE_CORE_WHEEL_SHA256 = "4a8be00c7d7309dad47aa25250caa87419e78fed144e2b9d38dba6a4b3cf9d1a"  # pragma: allowlist secret
+BUBBLE_CORE_SOURCE_SHA256 = "462aca49c540cec5e9a1ef9f16f2eabb93f4058ba521733ba495291a6b90dfdd"  # pragma: allowlist secret
 BUBBLE_SRC_ENV = os.environ.get("BUBBLE_SRC", "")
 if not BUBBLE_SRC_ENV:
     raise RuntimeError(

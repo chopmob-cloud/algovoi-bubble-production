@@ -40,6 +40,6 @@ rejects test, evidence or deploy paths in the sdist (the sdist prunes them via
 gate prints `ARTEFACT_AUDIT ok` only when both artefacts pass.
 
 The build and scan gate is local only. No artefact is published to PyPI and no
-new Bubble version or tag is created. The r12 v1.0.0 release was updated in
-place: code `687e762`, tag point `9335a73`, wheel sha256
-`631c892c3d20412cedce08fccda2ba92e401096e9fd2cd76c5c76873925df37b`.
+new Bubble version or tag is created. The v1.0.0 release was updated in place
+to r12 + F4/F5: code `84a9320`, tag point `84a9320`, wheel sha256
+`4a8be00c7d7309dad47aa25250caa87419e78fed144e2b9d38dba6a4b3cf9d1a`.

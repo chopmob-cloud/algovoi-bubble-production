@@ -5,8 +5,8 @@ It consumes the frozen AlgoVoi Bubble v1.0.0 source without changing the ERA
 KDF, the seal format, or the independent I9 destruction path.
 
 **Status:** local prototype, unpublished, not part of the v1.0.0 release or its
-evidence bundle. It requires the r12 Bubble v1.0.0 source (`687e762`, tag point
-`9335a73`) via `BUBBLE_SRC`; `conftest.py` verifies the pinned source digest
+evidence bundle. It requires the final Bubble v1.0.0 source (`84a9320`, tag
+point `84a9320`) via `BUBBLE_SRC`; `conftest.py` verifies the pinned source digest
 before tests run.
 
 ## Slices

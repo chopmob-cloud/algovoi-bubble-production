@@ -3,8 +3,9 @@
 ## Where this sits
 
 The frozen public Bubble v1.0.0 release has been updated in place to the r12
-shredding fix: code commit `687e762` (gated); tag point `9335a73` (one evidence
-file added after the gated commit); wheel sha256 `631c892c3d20412cedce08fccda2ba92e401096e9fd2cd76c5c76873925df37b`.
+shredding fix and the F4/F5 provenance documentation: code commit `84a9320`
+(gated tree identical to `417631b`); tag point `84a9320`; wheel sha256
+`4a8be00c7d7309dad47aa25250caa87419e78fed144e2b9d38dba6a4b3cf9d1a`.
 The package is a post-v1, private production strand: its modules add policy and
 visibility around ERA custody and use the r12 `EpochStore.create()` /
 `bubble_life.seal()` era-vault path for data sealing.

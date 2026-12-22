@@ -570,7 +570,6 @@ def run_era_flow(
     vault_key = EVLT.vault_key_from_shares(
         shards=rotated_split["shards"][:k],
         metadata=rotated_split["metadata"],
-        era=rotated.era,
         habitat=habitat,
     )
     record = {
@@ -615,6 +614,8 @@ def run_era_flow(
         after_shred_refused,
     )
 
+    vault_dir.cleanup()
+    rotated_vault_dir.cleanup()
     return EraFlowReport(
         ok=all(ok for _, ok in checks),
         checks=tuple(checks),

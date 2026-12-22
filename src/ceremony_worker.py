@@ -113,6 +113,8 @@ def run_worker_request(payload: Any) -> dict[str, Any]:
                 if not isinstance(store_path, str) or not store_path or "\x00" in store_path:
                     raise ValueError("vault_store is required for open")
                 try:
+                    plaintext = custody.open_(blob, era=target_era, habitat=habitat)
+                except BL.LifeError:
                     plaintext = EV.open_with_shares(
                         blob,
                         store_path=store_path,
@@ -121,8 +123,6 @@ def run_worker_request(payload: Any) -> dict[str, Any]:
                         era=target_era,
                         habitat=habitat,
                     )
-                except EV.EraVaultError:
-                    plaintext = custody.open_(blob, era=target_era, habitat=habitat)
                 return {"ok": True, "result": {"plaintext": plaintext.hex()}, "error": ""}
             raise ValueError("unsupported ceremony action")
     except Exception as exc:

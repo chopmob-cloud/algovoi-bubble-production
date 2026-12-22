@@ -33,7 +33,6 @@ def _vault_key(
     shards: list[bytes],
     metadata: dict[str, Any],
     *,
-    era: int,
     habitat: bytes,
 ) -> bytes:
     # Era identity is bound by the EpochStore AAD and bubble_life AAD; the
@@ -59,10 +58,9 @@ def vault_key_from_shares(
     *,
     shards: list[bytes],
     metadata: dict[str, Any],
-    era: int,
     habitat: bytes,
 ) -> bytes:
-    return _vault_key(shards, metadata, era=era, habitat=habitat)
+    return _vault_key(shards, metadata, habitat=habitat)
 
 
 def _open_store(store_path: str | Path) -> ES.EpochStore:
@@ -95,7 +93,7 @@ def seal_with_shares(
 ) -> bytes:
     if not isinstance(plaintext, (bytes, bytearray)):
         raise EraVaultError("plaintext must be bytes")
-    vault_key = _vault_key(shards, metadata, era=era, habitat=habitat)
+    vault_key = _vault_key(shards, metadata, habitat=habitat)
     store = _open_store(store_path)
     try:
         key = _key(store, era, vault_key)
@@ -113,7 +111,7 @@ def open_with_shares(
     era: int,
     habitat: bytes,
 ) -> bytes:
-    vault_key = _vault_key(shards, metadata, era=era, habitat=habitat)
+    vault_key = _vault_key(shards, metadata, habitat=habitat)
     store = _open_store(store_path)
     try:
         key = store.get(era, vault_key=vault_key)
@@ -130,7 +128,7 @@ def destroy_era(
     era: int,
     habitat: bytes,
 ) -> bool:
-    vault_key = _vault_key(shards, metadata, era=era, habitat=habitat)
+    vault_key = _vault_key(shards, metadata, habitat=habitat)
     store = _open_store(store_path)
     try:
         return store.destroy(era, vault_key=vault_key)

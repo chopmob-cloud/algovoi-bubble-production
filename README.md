@@ -1,6 +1,6 @@
 # AlgoVoi Bubble production overlays
 
-Local, additive production-strand prototype for the three ranked design slices.
+Additive production-strand implementation for the three ranked design slices.
 It consumes the frozen AlgoVoi Bubble v1.0.0 source without changing the ERA
 KDF, the seal format, or the independent I9 destruction path.
 

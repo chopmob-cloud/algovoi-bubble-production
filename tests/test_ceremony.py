@@ -99,6 +99,28 @@ def _coordinator(tmp_path, domain_keys, *, k=2, clock=lambda: NOW, metrics=None)
     )
 
 
+def test_ceremony_open_reads_legacy_root_derived_blob(tmp_path):
+    root, split = _split()
+    keys, domain_keys = _domains()
+    request = _request(
+        action="open",
+        root_commitment=split["metadata"]["root_commitment"],
+        certificate_id="cert-legacy-open",
+        nonce="cd" * 32,
+    )
+    habitat = b"ceremony-habitat"
+    legacy_blob = BL.seal(
+        BL.key_at(root, request["target_era"]),
+        b"legacy-ceremony-secret",
+        epoch=request["target_era"],
+        habitat=habitat,
+    )
+    coordinator = _coordinator(tmp_path, domain_keys)
+    operation = _operation(split, request, blob=legacy_blob)
+    opened = coordinator.execute(request, _approvals(request, keys), operation=operation)
+    assert bytes.fromhex(opened["plaintext"]) == b"legacy-ceremony-secret"
+
+
 def test_ceremony_derives_era_key_in_subprocess_without_returning_root(tmp_path):
     root, split = _split()
     keys, domain_keys = _domains()
@@ -139,7 +161,7 @@ def test_ceremony_seal_and_open_are_scoped_and_round_trip(tmp_path):
     # The sealed blob opens through the production era vault with the same shares.
     opened = EV.open_with_shares(
         bytes.fromhex(sealed["blob"]),
-        store_path=operation["vault_store"],
+        store_path=coordinator.vault_store_path,
         shards=split["shards"],
         metadata=split["metadata"],
         era=request["target_era"],

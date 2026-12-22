@@ -504,4 +504,11 @@ class CeremonyCoordinator:
             raise CeremonyPolicyError("operation must be a dict")
         valid_request, _domains = self._validate_request(request, approvals)
         self._consume(valid_request)
+        if valid_request["action"] in ("seal", "open"):
+            operation = dict(operation)
+            operation["vault_store"] = str(self.vault_store_path)
         return self._invoke_worker(valid_request, operation)
+
+    @property
+    def vault_store_path(self):
+        return self._state_path.with_name(self._state_path.name + ".vault")

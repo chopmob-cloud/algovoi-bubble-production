@@ -11,6 +11,7 @@ import socket
 import ssl
 import threading
 import time
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 import sats_canon
@@ -206,6 +207,7 @@ class WitnessTLSServer:
         keyfile: str | os.PathLike[str],
         client_ca_file: str | os.PathLike[str],
         allowed_callers,
+        stream_grants: Mapping[str, Iterable[str]] | None = None,
         max_request_bytes: int = MAX_WITNESS_REQUEST_BYTES,
         request_timeout: float = 5.0,
         max_connections: int = 16,
@@ -232,6 +234,24 @@ class WitnessTLSServer:
         self._allowed_callers = frozenset(
             _require_token(caller, "allowed_callers") for caller in callers
         )
+        grants: dict[str, frozenset[str]] = {}
+        if stream_grants is not None:
+            if not isinstance(stream_grants, Mapping):
+                raise WitnessServiceError("stream_grants must be a mapping")
+            for caller, streams in stream_grants.items():
+                caller_token = _require_token(caller, "stream_grants")
+                if type(streams) in (str, bytes, bytearray):
+                    raise WitnessServiceError("stream_grants values must be collections")
+                try:
+                    values = tuple(streams)
+                except TypeError as exc:
+                    raise WitnessServiceError("stream_grants values must be collections") from exc
+                if caller_token not in self._allowed_callers:
+                    raise WitnessServiceError("stream_grants caller is not allowed")
+                grants[caller_token] = frozenset(
+                    _require_token(stream, "stream_grants") for stream in values
+                )
+        self._stream_grants = grants
         self._max_request_bytes = _require_int_bound(
             max_request_bytes,
             "max_request_bytes",
@@ -322,6 +342,11 @@ class WitnessTLSServer:
                     return
                 request = _decode_request(data, peer_common_name)
                 if request is None:
+                    return
+                if request["stream_id"] not in self._stream_grants.get(
+                    request["caller_id"], frozenset()
+                ):
+                    self._send(tls, self._error_response(), deadline)
                     return
                 try:
                     with self._witness_lock:

@@ -16,6 +16,7 @@ BASE = {
     "BUBBLE_WITNESS_KEYFILE": "/etc/bubble-witness/tls/server.key",
     "BUBBLE_WITNESS_CLIENT_CA_FILE": "/etc/bubble-witness/tls/client-ca.pem",
     "BUBBLE_WITNESS_ALLOWED_CALLERS": "app-a, app-b",
+    "BUBBLE_WITNESS_STREAM_GRANTS": "app-a:broker-audit, app-b:broker-audit",
 }
 
 
@@ -93,8 +94,7 @@ def test_main_stops_metrics_exporter_when_server_start_fails(monkeypatch):
 
     monkeypatch.setattr(WL, "build", lambda config: FakeServer())
     monkeypatch.setattr(metrics_http, "MetricsHTTPServer", FakeMetrics)
-    with pytest.raises(RuntimeError):
-        WL.main(env)
+    assert WL.main(env) == 3
     assert stopped["metrics"] is True
 
 

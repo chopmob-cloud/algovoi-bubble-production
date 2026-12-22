@@ -32,6 +32,7 @@ except ImportError:  # pragma: no cover - POSIX
 from production_common import (
     HybridKeyPair,
     HybridPublicKey,
+    fsync_directory,
     sign_payload,
     verify_signed_statement,
 )
@@ -192,6 +193,7 @@ class Witness:
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temp, self._path)
+        fsync_directory(self._path.parent)
         try:
             os.chmod(self._path, 0o600)
         except OSError:

@@ -49,6 +49,7 @@ def _setup(tmp_path, *, rate_limit=10, clock=lambda: NOW, anchor=None, state_pat
         public_key=caller_key.public,
         operations=("public_key", "sign", "health"),
         algorithms=(BS.SIGN_ALGORITHM,),
+        key_ids=("k1",),
     )
     engine = BS.BrokerEngine(
         broker_key,
@@ -176,7 +177,7 @@ def test_replay_nonce_and_rate_limit_persist_across_restart(tmp_path):
     broker_key2 = broker_key
     engine2 = BS.BrokerEngine(
         broker_key2,
-        [BS.CallerPolicy("app-a", caller_key.public, ("public_key", "sign", "health"), (BS.SIGN_ALGORITHM,))],
+        [BS.CallerPolicy("app-a", caller_key.public, ("public_key", "sign", "health"), (BS.SIGN_ALGORITHM,), ("k1",))],
         audit=audit,
         state_path=state_path,
         signers={"k1": signer},
@@ -232,3 +233,40 @@ def test_unix_socket_end_to_end(tmp_path):
         server.stop()
         if socket_path.exists():
             socket_path.unlink()
+
+
+def test_caller_key_ids_are_enforced(tmp_path):
+    engine, client, audit, caller_key, signer, broker_key, witness = _setup(tmp_path)
+    extra_signer = BS.SoftwareSigner("k2", PC.HybridKeyPair.generate())
+    restricted = BS.BrokerEngine(
+        broker_key,
+        [BS.CallerPolicy("app-a", caller_key.public, ("public_key", "sign"), (BS.SIGN_ALGORITHM,), ("k1",))],
+        audit=audit,
+        state_path=tmp_path / "restricted-state.json",
+        signers={"k1": signer, "k2": extra_signer},
+        clock=lambda: NOW,
+    )
+    response = restricted.handle_request(
+        _request(caller_key, key_id="k2", nonce="aa" * 32)
+    )
+    assert response["payload"]["ok"] is False
+    assert response["payload"]["error"] == "key not allowed"
+
+
+def test_non_string_body_digest_is_refused_without_exception(tmp_path):
+    engine, client, audit, caller_key, signer, broker_key, witness = _setup(tmp_path)
+    body = {"message_hex": b"hello".hex()}
+    payload = {
+        "protocol": BS.PROTOCOL,
+        "caller_id": "app-a",
+        "operation": "sign",
+        "key_id": "k1",
+        "algorithm": BS.SIGN_ALGORITHM,
+        "nonce": "bb" * 32,
+        "created_at": NOW,
+        "body": body,
+        "body_digest": 123,
+    }
+    response = engine.handle_request(PC.sign_payload(caller_key, payload, era=0))
+    assert response["payload"]["ok"] is False
+    assert response["payload"]["error"] == "body digest mismatch"

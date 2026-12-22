@@ -299,6 +299,10 @@ def _witness(tmp_path: Path):
 
 
 def _server(witness, pki, *, allowed=("app-a",), **kwargs):
+    kwargs.setdefault(
+        "stream_grants",
+        {caller: ("broker-audit", "stream-" + "a" * 40, "other-stream") for caller in allowed},
+    )
     return WS.WitnessTLSServer(
         witness,
         "127.0.0.1",
@@ -1067,3 +1071,18 @@ def test_witness_transport_requires_revocation_policy(tmp_path):
         _server(witness, pki)
     with pytest.raises(WC.WitnessClientError):
         _client(pki, 443, witness.public, revocation=object())
+
+
+def test_witness_server_enforces_per_caller_stream_grants(tmp_path):
+    pki = _pki(tmp_path)
+    witness = _witness(tmp_path)
+    server = _server(witness, pki, stream_grants={"app-a": ("broker-audit",)})
+    server.start()
+    try:
+        client = _client(pki, server.port, witness.public)
+        with pytest.raises(WC.WitnessClientError):
+            client.anchor("other-stream", 1, D1)
+        assert witness.head("other-stream") is None
+        assert client.anchor("broker-audit", 1, D1)["digest"] == D1
+    finally:
+        server.stop()

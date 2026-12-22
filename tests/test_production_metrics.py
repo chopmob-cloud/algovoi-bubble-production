@@ -50,3 +50,12 @@ def test_metrics_empty_render_and_repr_no_secrets():
     assert m.render_prometheus() == ""
     m.inc("witness_conflicts_total", reason="head_conflict")
     assert "secret" not in m.render_prometheus().lower()
+
+
+def test_metrics_preserve_small_gauge_precision():
+    m = PM.ProductionMetrics()
+    m.inc("broker_refusals_total", reason="bad_auth")
+    m.set_value("clock_skew_seconds", 1234567.001)
+    text = m.render_prometheus()
+    assert 'broker_refusals_total{reason="bad_auth"} 1' in text
+    assert "clock_skew_seconds 1234567.001" in text

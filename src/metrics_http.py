@@ -8,6 +8,33 @@ import threading
 from production_metrics import ProductionMetrics
 
 MAX_PATH = 128
+MAX_CONNECTIONS = 64
+SOCKET_TIMEOUT = 5.0
+
+
+class _BoundedHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+    request_queue_size = 16
+
+    def __init__(self, address, handler, max_connections: int):
+        self._slots = threading.BoundedSemaphore(max_connections)
+        super().__init__(address, handler)
+
+    def process_request(self, request, client_address):
+        if not self._slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self._slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._slots.release()
 
 
 class MetricsHTTPServer:
@@ -18,6 +45,8 @@ class MetricsHTTPServer:
         metrics: ProductionMetrics,
         host: str = "127.0.0.1",
         port: int = 0,
+        *,
+        max_connections: int = MAX_CONNECTIONS,
     ) -> None:
         if not isinstance(metrics, ProductionMetrics):
             raise ValueError("metrics must be ProductionMetrics")
@@ -25,6 +54,8 @@ class MetricsHTTPServer:
             raise ValueError("host must be a non-empty string")
         if type(port) is not int or isinstance(port, bool) or not (0 <= port <= 65535):
             raise ValueError("port must be 0..65535")
+        if type(max_connections) is not int or isinstance(max_connections, bool) or max_connections < 1:
+            raise ValueError("max_connections must be a positive int")
         self._metrics = metrics
         owner = self
 
@@ -32,6 +63,7 @@ class MetricsHTTPServer:
             protocol_version = "HTTP/1.1"
             server_version = "bubble-metrics"
             sys_version = ""
+            timeout = SOCKET_TIMEOUT
 
             def version_string(self):
                 return "bubble-metrics"
@@ -80,7 +112,7 @@ class MetricsHTTPServer:
             do_DELETE = _refuse
             do_PATCH = _refuse
 
-        self._httpd = ThreadingHTTPServer((host, port), Handler)
+        self._httpd = _BoundedHTTPServer((host, port), Handler, max_connections)
         self._httpd.daemon_threads = True
         self._thread: threading.Thread | None = None
 

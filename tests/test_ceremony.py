@@ -290,3 +290,45 @@ def test_worker_refuses_root_operation_and_invalid_operation_payload():
     output = json.loads(result.stdout.strip().splitlines()[-1])
     assert output["ok"] is False
     assert "action" in output["error"]
+
+
+def test_ceremony_cross_coordinator_replay_is_refused(tmp_path):
+    root, split = _split()
+    keys, domain_keys = _domains()
+    request = _request(
+        root_commitment=split["metadata"]["root_commitment"],
+        certificate_id="cert-race",
+        nonce="cd" * 32,
+    )
+    approvals = _approvals(request, keys)
+    operation = _operation(split, request)
+    first = _coordinator(tmp_path, domain_keys)
+    second = _coordinator(tmp_path, domain_keys)
+    first.execute(request, approvals, operation=operation)
+    with pytest.raises(CE.CeremonyReplayError):
+        second.execute(request, approvals, operation=operation)
+
+
+def test_ceremony_deleted_state_after_use_is_refused(tmp_path):
+    root, split = _split()
+    keys, domain_keys = _domains()
+    request = _request(
+        root_commitment=split["metadata"]["root_commitment"],
+        certificate_id="cert-deleted",
+        nonce="ef" * 32,
+    )
+    approvals = _approvals(request, keys)
+    operation = _operation(split, request)
+    coordinator = _coordinator(tmp_path, domain_keys)
+    coordinator.execute(request, approvals, operation=operation)
+    (tmp_path / "ceremony-state.json").unlink()
+    with pytest.raises(CE.CeremonyError):
+        coordinator.execute(request, approvals, operation=operation)
+
+
+def test_ceremony_worker_environment_is_allowlisted(monkeypatch):
+    monkeypatch.setenv("BUBBLE_TEST_SECRET", "must-not-leak")
+    env = CE.worker_environment()
+    assert "BUBBLE_TEST_SECRET" not in env
+    assert env["PYTHONPATH"].split("__never__")[0]
+    assert "bubble" in env["PYTHONPATH"].lower() or "algovoi" in env["PYTHONPATH"].lower()

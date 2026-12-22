@@ -226,6 +226,20 @@ def build(config: BrokerConfig, metrics=None):
 
 
 def main(environ=None) -> int:
+    import json
+    import sys
+
+    try:
+        return _main(environ)
+    except LauncherError as exc:
+        print(json.dumps({"ok": False, "error": str(exc)}, sort_keys=True))
+        return 2
+    except Exception:
+        print(json.dumps({"ok": False, "error": "broker startup failed"}, sort_keys=True))
+        return 3
+
+
+def _main(environ=None) -> int:
     import os
     import signal
     import threading
@@ -290,11 +304,14 @@ def load_callers(path: str) -> dict[str, CallerPolicy]:
                 "pqc_public_hex",
                 "operations",
                 "algorithms",
+                "key_ids",
             }
             or type(item["operations"]) is not list
             or type(item["algorithms"]) is not list
+            or type(item["key_ids"]) is not list
             or not all(type(x) is str for x in item["operations"])
             or not all(type(x) is str for x in item["algorithms"])
+            or not all(type(x) is str for x in item["key_ids"])
         ):
             raise LauncherError("caller entry has unexpected fields")
         try:
@@ -306,6 +323,7 @@ def load_callers(path: str) -> dict[str, CallerPolicy]:
                 public_key=public,
                 operations=tuple(item["operations"]),
                 algorithms=tuple(item["algorithms"]),
+                key_ids=tuple(item["key_ids"]),
             )
         except (TypeError, ValueError, KeyError, CryptoError, BrokerPolicyError):
             raise LauncherError("caller entry is invalid") from None

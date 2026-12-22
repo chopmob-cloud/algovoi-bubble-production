@@ -54,6 +54,7 @@ def test_load_callers_round_trip_and_refuses_unsafe_entries(tmp_path):
                 "pqc_public_hex": kp.public.pqc.hex(),
                 "operations": ["health", "sign"],
                 "algorithms": ["bubble-production-hybrid-v1"],
+                "key_ids": ["k1"],
             }
         ],
     }

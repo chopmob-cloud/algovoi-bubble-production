@@ -23,6 +23,7 @@ from production_metrics import MetricsError, ProductionMetrics
 from production_common import (
     HybridKeyPair,
     HybridPublicKey,
+    fsync_directory,
     sign_payload,
     verify_signed_statement,
 )
@@ -169,6 +170,8 @@ class AuditLog:
             if records:
                 self._sequence = records[-1]["payload"]["sequence"]
                 self._head = records[-1]["payload"]["_record_hash"]
+            self._recover_pending()
+            self._check_witness_alignment()
 
     @property
     def keypair_public(self) -> HybridPublicKey:
@@ -294,6 +297,128 @@ class AuditLog:
         if not verified:
             raise AuditAnchorError("anchor receipt signature is invalid")
 
+    def _reconcile_anchor(self) -> None:
+        self._ensure_anchor_current()
+
+    def _pending_path(self) -> Path:
+        return self._path.with_name(self._path.name + ".pending")
+
+    def _clear_pending(self) -> None:
+        pending = self._pending_path()
+        try:
+            pending.unlink()
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            raise AuditAnchorError("audit pending anchor file could not be cleared") from exc
+        try:
+            fsync_directory(self._path.parent)
+        except OSError:
+            pass
+
+    def _write_pending(self, line: bytes, sequence: int, digest: str) -> None:
+        pending = self._pending_path()
+        data = json.dumps(
+            {
+                "sequence": sequence,
+                "digest": digest,
+                "line": line.decode("utf-8"),
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        temp = pending.with_name(pending.name + ".tmp")
+        with open(temp, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp, pending)
+        try:
+            os.chmod(pending, 0o600)
+        except OSError:
+            pass
+        fsync_directory(self._path.parent)
+
+    def _recover_pending(self) -> None:
+        pending = self._pending_path()
+        if not pending.exists():
+            return
+        try:
+            raw = json.loads(pending.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise AuditAnchorError("audit pending anchor file is unreadable") from exc
+        if (
+            not isinstance(raw, dict)
+            or set(raw) != {"sequence", "digest", "line"}
+            or not _is_int(raw.get("sequence"))
+            or not isinstance(raw.get("digest"), str)
+            or not _HEX64_RE.match(raw["digest"])
+            or not isinstance(raw.get("line"), str)
+            or not raw["line"].endswith("\n")
+        ):
+            raise AuditAnchorError("audit pending anchor file is malformed")
+        sequence = raw["sequence"]
+        digest = raw["digest"]
+        if sequence != self._sequence + 1:
+            raise AuditAnchorError("audit pending anchor sequence does not follow local head")
+        try:
+            receipt = self._anchor(self._stream_id, sequence, digest)
+            self._validate_anchor(receipt, self._stream_id, sequence, digest)
+        except Exception as exc:
+            if isinstance(exc, AuditAnchorError):
+                raise
+            raise AuditAnchorError(f"audit anchor failed: {exc}") from exc
+        line_bytes = raw["line"].encode("utf-8")
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(self._path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        try:
+            with os.fdopen(fd, "ab") as handle:
+                fd = -1
+                handle.write(line_bytes)
+                handle.flush()
+                os.fsync(handle.fileno())
+        finally:
+            if fd >= 0:
+                os.close(fd)
+        fsync_directory(self._path.parent)
+        self._sequence = sequence
+        self._head = digest
+        self._clear_pending()
+
+    def _check_witness_alignment(self) -> None:
+        owner = getattr(self._anchor, "__self__", None)
+        head_fn = getattr(owner, "head", None)
+        if not callable(head_fn):
+            return
+        try:
+            remote = head_fn(self._stream_id)
+        except Exception:
+            return
+        if remote is None:
+            if self._sequence:
+                raise AuditAnchorError("audit anchor has no head for a non-empty local log")
+            return
+        if not isinstance(remote, dict):
+            raise AuditAnchorError("audit anchor head is malformed")
+        if remote.get("sequence") != self._sequence or remote.get("digest") != self._head:
+            raise AuditAnchorError("audit anchor head does not match local audit head")
+
+    def _ensure_anchor_current(self) -> None:
+        if self._sequence == 0:
+            return
+        try:
+            receipt = self._anchor(self._stream_id, self._sequence, self._head)
+            self._validate_anchor(receipt, self._stream_id, self._sequence, self._head)
+        except Exception as exc:
+            if self._metrics is not None:
+                try:
+                    self._metrics.inc("anchor_failures_total", reason="anchor_failure")
+                except MetricsError:
+                    pass
+            if isinstance(exc, AuditAnchorError):
+                raise
+            raise AuditAnchorError(f"audit anchor failed: {exc}") from exc
+
     def append(
         self,
         *,
@@ -319,6 +444,7 @@ class AuditLog:
         if not _is_int(timestamp) or timestamp < 0:
             raise AuditError("audit timestamp must be a non-negative int")
         with self._lock:
+            self._recover_pending()
             sequence = self._sequence + 1
             payload = {
                 "schema": AUDIT_SCHEMA,
@@ -353,6 +479,7 @@ class AuditLog:
                     os.chmod(self._path, 0o600)
                 except OSError:
                     pass
+                fsync_directory(self._path.parent)
                 with os.fdopen(fd, "ab") as handle:
                     fd = -1
                     handle.write(line)
@@ -361,6 +488,7 @@ class AuditLog:
             finally:
                 if fd >= 0:
                     os.close(fd)
+            self._write_pending(line, sequence, digest)
             try:
                 receipt = self._anchor(self._stream_id, sequence, digest)
                 self._validate_anchor(receipt, self._stream_id, sequence, digest)
@@ -380,6 +508,7 @@ class AuditLog:
                 if isinstance(exc, AuditAnchorError):
                     raise
                 raise AuditAnchorError(f"audit anchor failed: {exc}") from exc
+            self._clear_pending()
             self._sequence = sequence
             self._head = digest
             return {**statement, "record_hash": digest}

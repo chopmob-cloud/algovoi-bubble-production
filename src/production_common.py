@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import hashlib
+import os
 from typing import Any
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
@@ -41,6 +42,17 @@ class CryptoError(ValueError):
 
 class CryptoUnavailableError(CryptoError):
     """Raised when the required hybrid primitive is unavailable."""
+
+
+def fsync_directory(path: str | os.PathLike[str]) -> None:
+    """Sync a directory entry after an atomic replace on POSIX hosts."""
+    if os.name != "posix":
+        return
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 @dataclass(frozen=True)

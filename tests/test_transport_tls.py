@@ -290,6 +290,7 @@ def _engine(tmp_path: Path, *, broker_key=None):
                 caller_key.public,
                 ("health", "public_key", "sign"),
                 (BS.SIGN_ALGORITHM,),
+                ("k1",),
             )
         ],
         audit=audit,
@@ -922,6 +923,7 @@ def test_tls_server_serializes_engine_requests(tmp_path):
                 caller_key.public,
                 ("sign",),
                 (BS.SIGN_ALGORITHM,),
+                ("k1",),
             )
         ],
         audit=audit,

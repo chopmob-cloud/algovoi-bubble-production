@@ -159,6 +159,9 @@ def _write_snapshot(prepared: tuple[int, str, str] | None, metrics: ProductionMe
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(tmp, target)
+        from production_common import fsync_directory
+
+        fsync_directory(Path(target).parent)
     except OSError:
         try:
             os.close(fd)
@@ -224,11 +227,10 @@ def run(
         except OSError:
             raise CeremonyLauncherError("result file is not writable") from None
     prepared = None
+    result_written = False
     try:
         prepared = _prepare_snapshot(metrics_snapshot)
         result = coordinator.execute(request, approvals, operation=operation)
-        _write_snapshot(prepared, metrics)
-        prepared = None
         if result_fd is not None:
             try:
                 with os.fdopen(result_fd, "w", encoding="utf-8", newline="\n") as handle:
@@ -236,12 +238,12 @@ def run(
                     handle.write("\n")
                     handle.flush()
                     os.fsync(handle.fileno())
+                result_fd = None
+                result_written = True
             except OSError:
-                try:
-                    os.unlink(result_target)
-                except OSError:
-                    pass
                 raise CeremonyLauncherError("result file is not writable") from None
+        _write_snapshot(prepared, metrics)
+        prepared = None
         return result
     except Exception:
         _discard_snapshot(prepared)
@@ -250,6 +252,7 @@ def run(
                 os.close(result_fd)
             except OSError:
                 pass
+        if result_fd is not None or not result_written:
             try:
                 os.unlink(result_target)
             except (OSError, TypeError):

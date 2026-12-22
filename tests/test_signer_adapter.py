@@ -41,6 +41,7 @@ def _setup_with_signer(tmp_path, signer):
                 caller_key.public,
                 ("public_key", "sign"),
                 (BS.SIGN_ALGORITHM,),
+                ("k1",),
             )
         ],
         audit=audit,

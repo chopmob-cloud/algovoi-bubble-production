@@ -20,14 +20,25 @@ import subprocess
 import sys
 import threading
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Windows
+    fcntl = None
+try:
+    import msvcrt
+except ImportError:  # pragma: no cover - POSIX
+    msvcrt = None
 
 import bubble_life as BL
 from production_common import (
     PRODUCTION_SUITE,
     HybridKeyPair,
     HybridPublicKey,
+    fsync_directory,
     payload_digest,
     sign_payload,
     verify_signed_statement,
@@ -82,15 +93,62 @@ def _is_token(value: Any) -> bool:
     return isinstance(value, str) and bool(_TOKEN_RE.match(value))
 
 
+@contextmanager
+def _file_lock(path: Path):
+    lock_path = path.with_name(path.name + ".lock")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    existed = lock_path.exists()
+    handle = open(lock_path, "a+b")
+    try:
+        try:
+            os.chmod(lock_path, 0o600)
+        except OSError:
+            pass
+        if fcntl is not None:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        elif msvcrt is not None:
+            handle.seek(0)
+            if handle.read(1) == b"":
+                handle.write(b"0")
+                handle.flush()
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+        try:
+            yield existed
+        finally:
+            try:
+                if fcntl is not None:
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+                elif msvcrt is not None:
+                    handle.seek(0)
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+            except OSError:
+                pass
+    finally:
+        handle.close()
+
+
+_WORKER_ENV_KEYS = (
+    "PATH",
+    "SYSTEMROOT",
+    "WINDIR",
+    "PATHEXT",
+    "TEMP",
+    "TMP",
+    "HOME",
+    "LANG",
+    "LC_ALL",
+)
+
+
 def worker_environment() -> dict[str, str]:
-    env = dict(os.environ)
-    paths: list[str] = []
+    env = {key: os.environ[key] for key in _WORKER_ENV_KEYS if key in os.environ}
     here = str(Path(__file__).resolve().parent)
     bubble = str(Path(BL.__file__).resolve().parent)
-    for value in (env.get("PYTHONPATH", ""), here, bubble):
-        for part in value.split(os.pathsep):
-            if part and part not in paths:
-                paths.append(part)
+    paths: list[str] = []
+    for value in (here, bubble):
+        if value and value not in paths:
+            paths.append(value)
     env["PYTHONPATH"] = os.pathsep.join(paths)
     return env
 
@@ -266,6 +324,7 @@ class CeremonyCoordinator:
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temp, self._state_path)
+        fsync_directory(self._state_path.parent)
         try:
             os.chmod(self._state_path, 0o600)
         except OSError:
@@ -350,27 +409,39 @@ class CeremonyCoordinator:
 
     def _consume(self, request: dict[str, Any]) -> None:
         with self._lock:
-            certificates = set(self._state["certificates"])
-            nonces = set(self._state["nonces"])
-            if request["certificate_id"] in certificates:
-                raise CeremonyReplayError("certificate already used")
-            if request["nonce"] in nonces:
-                raise CeremonyReplayError("nonce already used")
-            certificates.add(request["certificate_id"])
-            nonces.add(request["nonce"])
-            next_state = {
-                "schema": STATE_SCHEMA,
-                "certificates": sorted(certificates),
-                "nonces": sorted(nonces),
-            }
-            self._save(next_state)
-            self._state = next_state
+            with _file_lock(self._state_path) as lock_existed:
+                if not self._state_path.exists():
+                    if lock_existed:
+                        raise CeremonyError("ceremony state is missing after prior use")
+                    self._state = {"schema": STATE_SCHEMA, "certificates": [], "nonces": []}
+                else:
+                    self._state = self._load()
+                certificates = set(self._state["certificates"])
+                nonces = set(self._state["nonces"])
+                if request["certificate_id"] in certificates:
+                    raise CeremonyReplayError("certificate already used")
+                if request["nonce"] in nonces:
+                    raise CeremonyReplayError("nonce already used")
+                certificates.add(request["certificate_id"])
+                nonces.add(request["nonce"])
+                next_state = {
+                    "schema": STATE_SCHEMA,
+                    "certificates": sorted(certificates),
+                    "nonces": sorted(nonces),
+                }
+                self._save(next_state)
+                self._state = next_state
 
     def _worker_env(self) -> dict[str, str]:
         return worker_environment()
 
     def _invoke_worker(self, request: dict[str, Any], operation: dict[str, Any]) -> dict[str, Any]:
-        command = self._worker_command or [sys.executable, "-m", "ceremony_worker"]
+        command = self._worker_command or [
+            sys.executable,
+            "-P",
+            "-m",
+            "ceremony_worker",
+        ]
         payload = json.dumps(
             {"request": request, "operation": operation},
             sort_keys=True,
@@ -386,6 +457,7 @@ class CeremonyCoordinator:
                 encoding="utf-8",
                 errors="replace",
                 env=self._worker_env(),
+                cwd=str(Path(__file__).resolve().parent),
                 timeout=self._worker_timeout,
             )
         except (OSError, subprocess.TimeoutExpired) as exc:

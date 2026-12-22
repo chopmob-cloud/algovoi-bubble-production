@@ -22,6 +22,7 @@ _REQUIRED = (
     "BUBBLE_WITNESS_KEYFILE",
     "BUBBLE_WITNESS_CLIENT_CA_FILE",
     "BUBBLE_WITNESS_ALLOWED_CALLERS",
+    "BUBBLE_WITNESS_STREAM_GRANTS",
 )
 
 
@@ -41,6 +42,7 @@ class WitnessConfig:
     keyfile: str
     client_ca_file: str
     allowed_callers: tuple[str, ...]
+    stream_grants: tuple[tuple[str, tuple[str, ...]], ...] = ()
     key_id: str = "witness-1"
     request_timeout: float = 5.0
     max_connections: int = 16
@@ -81,7 +83,21 @@ def parse_config(environ) -> WitnessConfig:
     callers = tuple(part.strip() for part in callers_raw.split(",") if part.strip())
     if not callers:
         raise LauncherError("allowed callers must not be empty")
+    grants_raw = environ["BUBBLE_WITNESS_STREAM_GRANTS"]
+    grants: dict[str, list[str]] = {}
+    for pair in (part.strip() for part in grants_raw.split(",") if part.strip()):
+        if ":" not in pair:
+            raise LauncherError("stream grants must be caller:stream pairs")
+        caller, stream = (part.strip() for part in pair.split(":", 1))
+        if not caller or not stream or caller not in callers:
+            raise LauncherError("stream grant names an unknown caller or stream")
+        bucket = grants.setdefault(caller, [])
+        if stream not in bucket:
+            bucket.append(stream)
+    if not grants:
+        raise LauncherError("stream grants must not be empty")
     return WitnessConfig(
+        stream_grants=tuple((caller, tuple(grants[caller])) for caller in sorted(grants)),
         key_file=environ["BUBBLE_WITNESS_KEY_FILE"].strip(),
         state_path=environ["BUBBLE_WITNESS_STATE_PATH"].strip(),
         host=environ["BUBBLE_WITNESS_HOST"].strip(),
@@ -139,6 +155,7 @@ def build(config: WitnessConfig, metrics=None) -> WitnessTLSServer:
         keyfile=config.keyfile,
         client_ca_file=config.client_ca_file,
         allowed_callers=config.allowed_callers,
+        stream_grants={caller: streams for caller, streams in config.stream_grants},
         request_timeout=config.request_timeout,
         max_connections=config.max_connections,
     )
@@ -147,6 +164,19 @@ def build(config: WitnessConfig, metrics=None) -> WitnessTLSServer:
 
 
 def main(environ=None) -> int:
+    import json
+
+    try:
+        return _main(environ)
+    except LauncherError as exc:
+        print(json.dumps({"ok": False, "error": str(exc)}, sort_keys=True))
+        return 2
+    except Exception:
+        print(json.dumps({"ok": False, "error": "witness startup failed"}, sort_keys=True))
+        return 3
+
+
+def _main(environ=None) -> int:
     config = parse_config(dict(os.environ if environ is None else environ))
     if config.memlock:
         lock_memory()

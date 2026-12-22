@@ -64,6 +64,7 @@ def test_broker_ceremony_operation_is_audited_anchored_and_scoped(tmp_path):
                 caller_key.public,
                 ("public_key", "sign", "ceremony", "health"),
                 (BS.SIGN_ALGORITHM,),
+                ("k1",),
             )
         ],
         audit=audit,

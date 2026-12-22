@@ -22,6 +22,7 @@ import germline_soma as GS
 from production_common import (
     HybridKeyPair,
     HybridPublicKey,
+    fsync_directory,
     sign_payload,
     verify_signed_statement,
 )
@@ -296,6 +297,7 @@ class RotationManager:
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temp, self._state_path)
+        fsync_directory(self._state_path.parent)
         try:
             os.chmod(self._state_path, 0o600)
         except OSError:

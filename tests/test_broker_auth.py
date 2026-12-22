@@ -33,7 +33,7 @@ def _engine(tmp_path, metrics=None):
     )
     engine = BS.BrokerEngine(
         broker_key,
-        [BS.CallerPolicy("app-a", caller_key.public, ("public_key", "sign"), (BS.SIGN_ALGORITHM,))],
+        [BS.CallerPolicy("app-a", caller_key.public, ("public_key", "sign"), (BS.SIGN_ALGORITHM,), ("k1",))],
         audit=audit,
         state_path=tmp_path / "state.json",
         signers={"k1": signer},

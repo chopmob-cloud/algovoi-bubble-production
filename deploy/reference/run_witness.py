@@ -5,6 +5,7 @@ import sys
 
 sys.path.insert(0, "/opt/bubble-witness")
 sys.path.insert(0, "/opt/bubble-production/src")
+sys.path.insert(0, "/opt/bubble-v100/src")
 
 from witness_launcher import main  # noqa: E402
 

@@ -106,9 +106,13 @@ class ProductionMetrics:
         lines: list[str] = []
         with self._lock:
             for (name, labels), value in sorted(self._values.items()):
+                if value.is_integer():
+                    rendered = str(int(value))
+                else:
+                    rendered = repr(float(value))
                 if labels:
                     label_text = ",".join(f'{k}="{v}"' for k, v in labels)
-                    lines.append(f"{name}{{{label_text}}} {value:g}")
+                    lines.append(f"{name}{{{label_text}}} {rendered}")
                 else:
-                    lines.append(f"{name} {value:g}")
+                    lines.append(f"{name} {rendered}")
         return "\n".join(lines) + ("\n" if lines else "")

@@ -212,19 +212,21 @@ def test_audit_anchor_failure_rolls_back_and_does_not_advance_head(tmp_path):
     assert log.head() == before_head
     assert 'anchor_failures_total{reason="anchor_failure"} 1' in failing._metrics.render_prometheus()
 
-    wrong_receipt = AL.AuditLog(
-        path,
-        keypair,
-        anchor=lambda stream_id, sequence, digest: {
+    def wrong_receipt_anchor(stream_id, sequence, digest):
+        return {
             "anchor_id": "w1",
             "stream_id": stream_id,
             "sequence": sequence,
             "digest": "00" * 32,
-        },
-        clock=lambda: 1,
-    )
+        }
+
     with pytest.raises(AL.AuditAnchorError):
-        _append(wrong_receipt)
+        AL.AuditLog(
+            path,
+            keypair,
+            anchor=wrong_receipt_anchor,
+            clock=lambda: 1,
+        )
     assert path.read_bytes() == before_bytes
     assert log.head() == before_head
 

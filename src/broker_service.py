@@ -19,6 +19,7 @@ from pathlib import Path
 import re
 import secrets
 import socket
+import stat
 import struct
 import threading
 import time
@@ -31,6 +32,7 @@ from production_common import (
     CryptoError,
     HybridKeyPair,
     HybridPublicKey,
+    fsync_directory,
     payload_digest,
     sign_payload,
     verify_signed_statement,
@@ -125,6 +127,7 @@ class CallerPolicy:
     public_key: HybridPublicKey
     operations: tuple[str, ...]
     algorithms: tuple[str, ...]
+    key_ids: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         _require_token(self.caller_id, "caller_id")
@@ -133,8 +136,11 @@ class CallerPolicy:
         for field_name, values in (
             ("operations", self.operations),
             ("algorithms", self.algorithms),
+            ("key_ids", self.key_ids),
         ):
-            if not isinstance(values, tuple) or not values:
+            if not isinstance(values, tuple):
+                raise BrokerPolicyError(f"{field_name} must be a tuple")
+            if field_name != "key_ids" and not values:
                 raise BrokerPolicyError(f"{field_name} must be a non-empty tuple")
             for item in values:
                 _require_token(item, field_name)
@@ -195,6 +201,7 @@ class BrokerState:
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temp, self._path)
+        fsync_directory(self._path.parent)
         try:
             os.chmod(self._path, 0o600)
         except OSError:
@@ -591,7 +598,10 @@ class BrokerEngine:
         if len(body_bytes) > MAX_BODY_BYTES:
             return self._refuse("request body too large", **base)
         body_digest = hashlib.sha256(body_bytes).hexdigest()
-        if not hmac.compare_digest(payload.get("body_digest", ""), body_digest):
+        claimed_body_digest = payload.get("body_digest")
+        if type(claimed_body_digest) is not str or not hmac.compare_digest(
+            claimed_body_digest, body_digest
+        ):
             return self._refuse("body digest mismatch", **base)
         signer: SignerProvider | None = None
         message: bytes | None = None
@@ -600,10 +610,14 @@ class BrokerEngine:
             signer = self._signers.get(key_id)
             if signer is None:
                 return self._refuse("unknown key", **base)
+            if key_id not in policy.key_ids:
+                return self._refuse("key not allowed", **base)
         elif operation == "sign":
             signer = self._signers.get(key_id)
             if signer is None:
                 return self._refuse("unknown key", **base)
+            if key_id not in policy.key_ids:
+                return self._refuse("key not allowed", **base)
             if set(body) != {"message_hex"}:
                 return self._refuse("invalid sign body", **base)
             message_hex = body.get("message_hex")
@@ -760,6 +774,8 @@ class BrokerUnixServer:
         allowed_uids: frozenset[int] | None = None,
         mode: int = 0o600,
         max_request_bytes: int = MAX_REQUEST_BYTES,
+        max_connection_seconds: float = 10.0,
+        max_connections: int = 32,
         clock: Callable[[], int] | None = None,
     ) -> None:
         if not hasattr(socket, "AF_UNIX"):
@@ -768,11 +784,19 @@ class BrokerUnixServer:
             raise BrokerPolicyError("engine must be a BrokerEngine")
         if allowed_uids is not None and not isinstance(allowed_uids, frozenset):
             raise BrokerPolicyError("allowed_uids must be a frozenset or None")
+        if not isinstance(max_connection_seconds, (int, float)) or max_connection_seconds <= 0:
+            raise BrokerPolicyError("max_connection_seconds must be positive")
+        if not _is_int(max_connections) or max_connections <= 0:
+            raise BrokerPolicyError("max_connections must be a positive int")
+        if not _is_int(mode) or mode < 0 or mode & ~0o600:
+            raise BrokerPolicyError("mode must permit owner read/write only")
         self._engine = engine
         self._path = Path(socket_path)
         self._allowed_uids = allowed_uids
         self._mode = mode
         self._max_request_bytes = max_request_bytes
+        self._max_connection_seconds = float(max_connection_seconds)
+        self._slots = threading.BoundedSemaphore(max_connections)
         self._clock = clock
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -794,12 +818,19 @@ class BrokerUnixServer:
 
     def _handle(self, conn: socket.socket) -> None:
         try:
-            conn.settimeout(5.0)
+            deadline = time.monotonic() + self._max_connection_seconds
             if not self._check_peer(conn):
                 return
             data = b""
             while len(data) <= self._max_request_bytes:
-                chunk = conn.recv(4096)
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return
+                conn.settimeout(max(0.05, min(remaining, 1.0)))
+                try:
+                    chunk = conn.recv(4096)
+                except socket.timeout:
+                    continue
                 if not chunk:
                     break
                 data += chunk
@@ -823,6 +854,7 @@ class BrokerUnixServer:
                 conn.close()
             except OSError:
                 pass
+            self._slots.release()
 
     def _serve(self) -> None:
         sock = self._sock
@@ -834,13 +866,40 @@ class BrokerUnixServer:
                 continue
             except OSError:
                 break
-            self._handle(conn)
+            if not self._slots.acquire(blocking=False):
+                try:
+                    conn.close()
+                except OSError:
+                    pass
+                continue
+            worker = threading.Thread(target=self._handle, args=(conn,), daemon=True)
+            try:
+                worker.start()
+            except RuntimeError:
+                self._slots.release()
+                try:
+                    conn.close()
+                except OSError:
+                    pass
 
     def start(self) -> None:
         if self._thread is not None:
             raise BrokerError("broker server already started")
-        if self._path.exists():
-            self._path.unlink()
+        try:
+            existing = os.lstat(self._path)
+        except FileNotFoundError:
+            existing = None
+        except OSError as exc:
+            raise BrokerError("broker socket path is not inspectable") from exc
+        if existing is not None:
+            if not stat.S_ISSOCK(existing.st_mode):
+                raise BrokerError("broker socket path exists and is not a socket")
+            if os.name == "posix" and existing.st_uid != os.geteuid():
+                raise BrokerError("broker socket path is owned by another account")
+            try:
+                self._path.unlink()
+            except OSError as exc:
+                raise BrokerError("stale broker socket could not be removed") from exc
         self._path.parent.mkdir(parents=True, exist_ok=True)
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         sock.bind(str(self._path))

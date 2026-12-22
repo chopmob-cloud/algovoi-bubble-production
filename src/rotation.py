@@ -383,9 +383,9 @@ class RotationManager:
             items = self._state["items"]
             if not items:
                 raise RotationError("no re-sealed items to verify")
-            missing = sorted(set(self._state["expected_items"]) - set(items))
-            if missing:
-                raise RotationError("rotation has un-re-sealed items")
+            expected_items = set(self._state["expected_items"])
+            if not expected_items or expected_items != set(items):
+                raise RotationError("rotation item set is incomplete or unexpected")
             for entry in items.values():
                 try:
                     old_plain = EC.open_with_shares(

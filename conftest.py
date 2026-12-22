@@ -7,9 +7,23 @@ SRC = ROOT / "src"
 BUBBLE_CORE_COMMIT = "687e762ccd7999ef50aa3e79c8a0a142419d1135"  # pragma: allowlist secret
 BUBBLE_CORE_TAG_POINT = "9335a736b40237807800c98b5391600cac807999"  # pragma: allowlist secret
 BUBBLE_CORE_WHEEL_SHA256 = "631c892c3d20412cedce08fccda2ba92e401096e9fd2cd76c5c76873925df37b"  # pragma: allowlist secret
-BUBBLE_SRC = Path(
-    os.environ.get("BUBBLE_SRC", "C:/algo/algovoi-bubble/src")
-)
+BUBBLE_CORE_SOURCE_SHA256 = "113359f3bbb31de434048f5e13bf1910ca7442e92efa8ccf337d7628c5074751"  # pragma: allowlist secret
+BUBBLE_SRC_ENV = os.environ.get("BUBBLE_SRC", "")
+if not BUBBLE_SRC_ENV:
+    raise RuntimeError(
+        "BUBBLE_SRC must point to the pinned r12 Bubble core source directory"
+    )
+BUBBLE_SRC = Path(BUBBLE_SRC_ENV)
+import hashlib as _hashlib  # noqa: E402
+
+
+def _core_source_digest(root: Path) -> str:
+    digest = _hashlib.sha256()
+    for path in sorted(root.rglob("*.py")):
+        rel = path.relative_to(root).as_posix()
+        digest.update(rel.encode("utf-8") + b"\0")
+        digest.update(path.read_bytes() + b"\0")
+    return digest.hexdigest()
 for path in (BUBBLE_SRC, SRC):
     value = str(path)
     if value in sys.path:
@@ -23,15 +37,8 @@ if not Path(_sb.__file__).resolve().is_relative_to(BUBBLE_SRC.resolve()):
         f"sign_binding resolved outside frozen Bubble tree: {_sb.__file__}"
     )
 
-_era_custody = (BUBBLE_SRC / "era_custody.py").read_text(encoding="utf-8")
-_epoch_store = (BUBBLE_SRC / "epoch_store.py").read_text(encoding="utf-8")
-if "sealing under a root-derived key was removed" not in _era_custody:
+if _core_source_digest(BUBBLE_SRC) != BUBBLE_CORE_SOURCE_SHA256:
     raise RuntimeError(
-        "BUBBLE_SRC is not the r12 Bubble core pin "
-        f"{BUBBLE_CORE_COMMIT} (root-derived seal refusal missing)"
-    )
-if "def create(" not in _epoch_store:
-    raise RuntimeError(
-        "BUBBLE_SRC is not the r12 Bubble core pin "
-        f"{BUBBLE_CORE_COMMIT} (EpochStore.create missing)"
+        "BUBBLE_SRC source digest does not match the pinned r12 Bubble core "
+        f"{BUBBLE_CORE_COMMIT} (tag point {BUBBLE_CORE_TAG_POINT})"
     )

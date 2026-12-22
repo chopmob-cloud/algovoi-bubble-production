@@ -36,6 +36,7 @@ py-modules = [
     "witness_launcher",
     "broker_launcher",
     "era_production_flow",
+    "era_vault",
     "audit_log",
     "witness",
     "broker_service",

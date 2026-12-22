@@ -6,7 +6,8 @@ KDF, the seal format, or the independent I9 destruction path.
 
 **Status:** local prototype, unpublished, not part of the v1.0.0 release or its
 evidence bundle. It requires the r12 Bubble v1.0.0 source (`687e762`, tag point
-`9335a73`) on `PYTHONPATH`, checked by `conftest.py` before tests run.
+`9335a73`) via `BUBBLE_SRC`; `conftest.py` verifies the pinned source digest
+before tests run.
 
 ## Slices
 

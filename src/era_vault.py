@@ -1,12 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
 """Threshold-custodied era key vault over the r12 epoch store.
 
-Root shares never seal application data directly.  They derive a per-era
-vault key that only unlocks a random era key held by ``EpochStore``; data is
-sealed under that random key with ``bubble_life.seal``.  Destroying the era
-entry therefore removes the only stored copy of the data key, while the root
-holders can still create fresh eras and read legacy root-derived blobs through
-``era_custody``.
+Root shares never seal application data directly.  They derive a per-root,
+per-habitat vault key that only unlocks random per-era keys held by
+``EpochStore``; data is sealed under that random key with
+``bubble_life.seal``.  Era identity is bound by the store AAD and the
+bubble_life AAD, while habitat is bound into both the vault key and the
+bubble_life AAD.  Destroying the era entry therefore removes the only stored
+copy of the data key, while the root holders can still create fresh eras and
+read legacy root-derived blobs through ``era_custody``.
 """
 from __future__ import annotations
 
@@ -34,7 +36,12 @@ def _vault_key(
     era: int,
     habitat: bytes,
 ) -> bytes:
-    digest = hashlib.sha256(b"bubble-production-era-vault").digest()
+    # Era identity is bound by the EpochStore AAD and bubble_life AAD; the
+    # vault key is per root and habitat so a wrong habitat cannot destroy or
+    # open an era in the same store.
+    digest = hashlib.sha256(
+        b"bubble-production-era-vault|" + bytes(habitat)
+    ).digest()
     try:
         with EC.RootCustody(shards, metadata=metadata) as custody:
             return custody.derive_era_key(
@@ -61,7 +68,7 @@ def vault_key_from_shares(
 def _open_store(store_path: str | Path) -> ES.EpochStore:
     try:
         return ES.EpochStore(str(store_path), window=VAULT_WINDOW)
-    except ES.StoreError as exc:
+    except (ES.StoreError, OSError) as exc:
         raise EraVaultError(f"era vault store refused: {exc}") from exc
 
 
@@ -131,14 +138,3 @@ def destroy_era(
         raise EraVaultError(f"era vault destroy failed: {exc}") from exc
 
 
-def create_key(
-    *,
-    store_path: str | Path,
-    shards: list[bytes],
-    metadata: dict[str, Any],
-    era: int,
-    habitat: bytes,
-) -> bytes:
-    """Create the random era key without returning it to the caller."""
-    vault_key = _vault_key(shards, metadata, era=era, habitat=habitat)
-    return _key(_open_store(store_path), era, vault_key)

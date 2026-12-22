@@ -130,7 +130,7 @@ def test_rotation_reseals_in_resumable_batches_and_verifies_before_retire(tmp_pa
 def test_rotation_refuses_finalize_with_un_resealed_items(tmp_path):
     fixture = _setup(tmp_path, items=2)
     fixture["manager"].reseal_batch(fixture["data"], batch_size=1)
-    with pytest.raises(R.RotationError, match="un-re-sealed"):
+    with pytest.raises(R.RotationError, match="incomplete"):
         fixture["manager"].finalize()
 
 

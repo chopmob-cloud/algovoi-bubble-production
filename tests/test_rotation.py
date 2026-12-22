@@ -127,6 +127,22 @@ def test_rotation_reseals_in_resumable_batches_and_verifies_before_retire(tmp_pa
         assert opened == fixture["plaintexts"][item_id]
 
 
+def test_rotation_refuses_forged_partial_expected_items(tmp_path):
+    fixture = _setup(tmp_path, items=2)
+    fixture["manager"].reseal_batch(fixture["data"], batch_size=1)
+    path = tmp_path / "rotation-state.json"
+    state = json.loads(path.read_text(encoding="utf-8"))
+    state["expected_items"] = ["item-0"]
+    path.write_text(json.dumps(state), encoding="utf-8")
+    forged = _new_manager(fixture, tmp_path)
+    with pytest.raises(R.RotationError, match="unauthenticated"):
+        forged.verify_reseal()
+    with pytest.raises(R.RotationError, match="unauthenticated"):
+        forged.finalize()
+    with pytest.raises(R.RotationError):
+        forged.retire_old_root()
+
+
 def test_rotation_refuses_finalize_with_un_resealed_items(tmp_path):
     fixture = _setup(tmp_path, items=2)
     fixture["manager"].reseal_batch(fixture["data"], batch_size=1)

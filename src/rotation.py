@@ -9,6 +9,7 @@ logically, not physically destroyed.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import os
 from dataclasses import dataclass, field
@@ -247,6 +248,7 @@ class RotationManager:
             else self._state_path.with_name(self._state_path.name + ".vault")
         )
         self._lock = threading.RLock()
+        self._state_mac_ok = True
         self._state = self._load()
 
     def __repr__(self) -> str:
@@ -260,9 +262,25 @@ class RotationManager:
             "new_commitment": self._plan.new_commitment,
             "items": {},
             "expected_items": [],
+            "expected_mac": "",
             "finalized": False,
             "retired": False,
         }
+
+    def _expected_mac(self, expected_items: list[str]) -> str:
+        key = hashlib.sha256(
+            b"bubble-production-rotation-expected-v1|"
+            + b"|".join(bytes(shard) for shard in self._new_shards)
+        ).digest()
+        payload = json.dumps(
+            {
+                "plan_id": self._plan.action_digest,
+                "expected_items": sorted(expected_items),
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        return hmac.new(key, payload, hashlib.sha256).hexdigest()
 
     def _load(self) -> dict[str, Any]:
         if not self._state_path.exists():
@@ -273,8 +291,13 @@ class RotationManager:
             raise RotationError("rotation state is unreadable") from exc
         expected = set(self._initial_state())
         raw_keys = set(raw) if isinstance(raw, dict) else set()
-        if raw_keys == expected - {"expected_items"}:
+        if raw_keys == expected - {"expected_items", "expected_mac"}:
             raw["expected_items"] = []
+            raw["expected_mac"] = ""
+            raw_keys = expected
+        elif raw_keys == expected - {"expected_mac"}:
+            raw["expected_items"] = []
+            raw["expected_mac"] = ""
             raw_keys = expected
         if (
             not isinstance(raw, dict)
@@ -287,10 +310,14 @@ class RotationManager:
             or not isinstance(raw.get("expected_items"), list)
             or any(not isinstance(item, str) for item in raw["expected_items"])
             or len(set(raw["expected_items"])) != len(raw["expected_items"])
+            or not isinstance(raw.get("expected_mac"), str)
             or not isinstance(raw.get("finalized"), bool)
             or not isinstance(raw.get("retired"), bool)
         ):
             raise RotationError("rotation state is malformed or for another plan")
+        if raw["expected_items"] or raw["expected_mac"]:
+            if raw["expected_mac"] != self._expected_mac(raw["expected_items"]):
+                self._state_mac_ok = False
         for item_id, entry in raw["items"].items():
             if (
                 not isinstance(item_id, str)
@@ -304,6 +331,8 @@ class RotationManager:
         return raw
 
     def _save(self, state: dict[str, Any]) -> None:
+        state["expected_mac"] = self._expected_mac(state["expected_items"])
+        self._state_mac_ok = True
         self._state_path.parent.mkdir(parents=True, exist_ok=True)
         temp = self._state_path.with_name(self._state_path.name + ".tmp")
         data = json.dumps(state, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -380,6 +409,8 @@ class RotationManager:
 
     def verify_reseal(self) -> dict[str, int]:
         with self._lock:
+            if not self._state_mac_ok:
+                raise RotationError("rotation expected item set is unauthenticated")
             items = self._state["items"]
             if not items:
                 raise RotationError("no re-sealed items to verify")

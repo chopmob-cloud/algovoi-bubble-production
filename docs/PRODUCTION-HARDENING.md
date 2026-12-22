@@ -1,8 +1,10 @@
 # Production hardening overview
 
 This package is the post-v1 software-only production strand for AlgoVoi Bubble.
-It consumes the frozen public v1.0.0 source on `PYTHONPATH`; it does not change
-the ERA KDF, seal format, I9 destruction path, tag or release assets.
+It consumes the updated public v1.0.0 source (r12 code `687e762`, tag point
+`9335a73`) on `PYTHONPATH`; it does not change the ERA KDF, seal format, I9
+destruction path, version or release tag. Apply the r12 in-place update with
+`git fetch --force --tags` and force-reinstall the updated wheel.
 
 ## Six properties targeted without an HSM
 
@@ -15,8 +17,8 @@ the ERA KDF, seal format, I9 destruction path, tag or release assets.
    certificate and nonce state, then runs `ceremony_worker.py` as a separate
    subprocess. The worker reconstructs the root only inside a frozen
    `era_custody.RootCustody` context and returns only a scoped era key,
-   sealed blob or plaintext; root-return actions and mismatched root
-   commitments are refused. This is a subprocess boundary on one host by
+   era-vault sealed blob or plaintext; root-return actions and mismatched
+   root commitments are refused. This is a subprocess boundary on one host by
    default, not an HSM or separate security domain.
 3. Authenticated least-privilege operations (Phase 2). `broker_service.py`
    implements signed caller requests with per-caller operation and algorithm

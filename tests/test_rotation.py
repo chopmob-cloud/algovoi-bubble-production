@@ -6,7 +6,9 @@ import json
 
 import pytest
 
+import bubble_life as BL
 import era_custody as EC
+import era_vault as EV
 import germline_soma as GS
 import production_common as PC
 import rotation as R
@@ -52,11 +54,10 @@ def _setup(tmp_path, *, mode="routine", items=2):
         item_id = f"item-{index}"
         plaintext = f"payload-{index}".encode()
         plaintexts[item_id] = plaintext
-        blob = EC.seal_with_shares(
+        blob = BL.seal(
+            BL.key_at(old.root, old.era),
             plaintext,
-            shards=old_split["shards"],
-            metadata=old_split["metadata"],
-            era=old.era,
+            epoch=old.era,
             habitat=HABITAT,
         )
         data[item_id] = {"old_blob": blob, "habitat": HABITAT}
@@ -115,14 +116,22 @@ def test_rotation_reseals_in_resumable_batches_and_verifies_before_retire(tmp_pa
     assert fixture["new_root"].hex() not in state_text
     state = json.loads(state_text)
     for item_id, entry in state["items"].items():
-        opened = EC.open_with_shares(
+        opened = EV.open_with_shares(
             bytes.fromhex(entry["new_blob"]),
+            store_path=tmp_path / "rotation-state.json.vault",
             shards=fixture["new_split"]["shards"],
             metadata=fixture["new_split"]["metadata"],
             era=new_soma.era,
             habitat=HABITAT,
         )
         assert opened == fixture["plaintexts"][item_id]
+
+
+def test_rotation_refuses_finalize_with_un_resealed_items(tmp_path):
+    fixture = _setup(tmp_path, items=2)
+    fixture["manager"].reseal_batch(fixture["data"], batch_size=1)
+    with pytest.raises(R.RotationError, match="un-re-sealed"):
+        fixture["manager"].finalize()
 
 
 def test_rotation_refuses_retire_before_finalize_and_tampered_reseal(tmp_path):

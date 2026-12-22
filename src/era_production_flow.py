@@ -37,6 +37,7 @@ import amphibious_quorum as AQ
 import bubble_life as BL
 import era_custody as EC
 import era_kdf as EK
+import era_vault as EVLT
 import era_verify as EV
 import epoch_store as ES
 import germline_soma as GS
@@ -82,7 +83,10 @@ def _check(checks: list[tuple[str, bool]], name: str, condition: bool) -> None:
     checks.append((name, bool(condition)))
 
 
-def _raises(exc_type: type[BaseException], action: Callable[[], Any]) -> bool:
+def _raises(
+    exc_type: type[BaseException] | tuple[type[BaseException], ...],
+    action: Callable[[], Any],
+) -> bool:
     try:
         action()
     except exc_type:
@@ -321,15 +325,19 @@ def run_era_flow(
             and all(custody.derive_era_key(**change) != derived for change in altered),
         )
 
-    sealed = EC.seal_with_shares(
+    vault_dir = tempfile.TemporaryDirectory(prefix="bubble-era-flow-vault-")
+    vault_store = vault_dir.name
+    sealed = EVLT.seal_with_shares(
         payload,
+        store_path=vault_store,
         shards=shards[:k],
         metadata=metadata,
         era=era,
         habitat=habitat,
     )
-    opened = EC.open_with_shares(
+    opened = EVLT.open_with_shares(
         sealed,
+        store_path=vault_store,
         shards=shards[:k],
         metadata=metadata,
         era=era,
@@ -340,9 +348,10 @@ def run_era_flow(
         checks,
         "wrong_era_and_habitat_refused",
         _raises(
-            BL.LifeError,
-            lambda: EC.open_with_shares(
+            (BL.LifeError, EVLT.EraVaultError),
+            lambda: EVLT.open_with_shares(
                 sealed,
+                store_path=vault_store,
                 shards=shards[:k],
                 metadata=metadata,
                 era=era + 1,
@@ -350,9 +359,10 @@ def run_era_flow(
             ),
         )
         and _raises(
-            BL.LifeError,
-            lambda: EC.open_with_shares(
+            (BL.LifeError, EVLT.EraVaultError),
+            lambda: EVLT.open_with_shares(
                 sealed,
+                store_path=vault_store,
                 shards=shards[:k],
                 metadata=metadata,
                 era=era,
@@ -365,9 +375,10 @@ def run_era_flow(
         checks,
         "cross_root_open_refused",
         _raises(
-            BL.LifeError,
-            lambda: EC.open_with_shares(
+            (BL.LifeError, EVLT.EraVaultError),
+            lambda: EVLT.open_with_shares(
                 sealed,
+                store_path=vault_store,
                 shards=other["shards"][:k],
                 metadata=other["metadata"],
                 era=era,
@@ -468,6 +479,10 @@ def run_era_flow(
     )
 
     rotated_split = EC.split_root(rotated.root, threshold=k, shares=n)
+    rotated_vault_dir = tempfile.TemporaryDirectory(
+        prefix="bubble-era-flow-rotated-vault-"
+    )
+    rotated_vault_store = rotated_vault_dir.name
     rotated_topology = _build_topology(parsed, rotated_split)
     rotated_profile_report = PP.validate_production_profile(parsed, rotated_topology)
     _check(
@@ -479,15 +494,17 @@ def run_era_flow(
     rotated_monitor = _surface(rotated_entries, rotated.era)
     rotated_surfacing = rotated_monitor.evaluate(era=rotated.era)
     rotated_payload = payload + b"|rotated"
-    rotated_blob = EC.seal_with_shares(
+    rotated_blob = EVLT.seal_with_shares(
         rotated_payload,
+        store_path=rotated_vault_store,
         shards=rotated_split["shards"][:k],
         metadata=rotated_split["metadata"],
         era=rotated.era,
         habitat=habitat,
     )
-    rotated_open = EC.open_with_shares(
+    rotated_open = EVLT.open_with_shares(
         rotated_blob,
+        store_path=rotated_vault_store,
         shards=rotated_split["shards"][:k],
         metadata=rotated_split["metadata"],
         era=rotated.era,
@@ -501,9 +518,10 @@ def run_era_flow(
         and rotated_split["root_commitment"] != split["root_commitment"],
     )
     old_opens_new = _raises(
-        BL.LifeError,
-        lambda: EC.open_with_shares(
+        (BL.LifeError, EVLT.EraVaultError),
+        lambda: EVLT.open_with_shares(
             rotated_blob,
+            store_path=rotated_vault_store,
             shards=shards[:k],
             metadata=metadata,
             era=rotated.era,
@@ -511,9 +529,10 @@ def run_era_flow(
         ),
     )
     new_opens_old = _raises(
-        BL.LifeError,
-        lambda: EC.open_with_shares(
+        (BL.LifeError, EVLT.EraVaultError),
+        lambda: EVLT.open_with_shares(
             sealed,
+            store_path=vault_store,
             shards=rotated_split["shards"][:k],
             metadata=rotated_split["metadata"],
             era=era,
@@ -521,8 +540,9 @@ def run_era_flow(
         ),
     )
     old_opens_old = (
-        EC.open_with_shares(
+        EVLT.open_with_shares(
             sealed,
+            store_path=vault_store,
             shards=shards[:k],
             metadata=metadata,
             era=era,
@@ -547,43 +567,53 @@ def run_era_flow(
     )
     _check(checks, "rotated_era_quorum_ok", rotated_quorum_ok)
 
-    with tempfile.TemporaryDirectory(prefix="bubble-era-flow-") as tmp:
-        vault_key = hashlib.sha256(b"flow-vault-key").digest()
-        store = ES.EpochStore(tmp, window=1)
-        store.put(rotated.era, rotated.era_key(rotated.era), vault_key=vault_key)
-        record = {
-            "format": EV.FORMAT,
-            "era": rotated.era,
-            "epoch": rotated.era,
-            "habitat": habitat.hex(),
-            "blob": base64.b64encode(rotated_blob).decode("ascii"),
-            "plaintext_sha256": hashlib.sha256(rotated_payload).hexdigest(),
-        }
-        before = EV.verify_seal(record, tmp, vault_key=vault_key, window=1)
-        destroyed = EV.shred_era(
-            tmp, rotated.era, vault_key=vault_key, window=1
-        )
-        after = EV.verify_seal(record, tmp, vault_key=vault_key, window=1)
-        _check(
-            checks,
-            "era_store_shred_refuses_open",
-            before["status"] == "OPENED"
-            and rotated.era in destroyed
-            and after["status"] == "REFUSED"
-            and "destroyed" in after["reason"].lower(),
-        )
-        after_shred_open = EC.open_with_shares(
+    vault_key = EVLT.vault_key_from_shares(
+        shards=rotated_split["shards"][:k],
+        metadata=rotated_split["metadata"],
+        era=rotated.era,
+        habitat=habitat,
+    )
+    record = {
+        "format": EV.FORMAT,
+        "era": rotated.era,
+        "epoch": rotated.era,
+        "habitat": habitat.hex(),
+        "blob": base64.b64encode(rotated_blob).decode("ascii"),
+        "plaintext_sha256": hashlib.sha256(rotated_payload).hexdigest(),
+    }
+    before = EV.verify_seal(
+        record, rotated_vault_store, vault_key=vault_key, window=EVLT.VAULT_WINDOW
+    )
+    destroyed = EV.shred_era(
+        rotated_vault_store, rotated.era, vault_key=vault_key, window=EVLT.VAULT_WINDOW
+    )
+    after = EV.verify_seal(
+        record, rotated_vault_store, vault_key=vault_key, window=EVLT.VAULT_WINDOW
+    )
+    _check(
+        checks,
+        "era_store_shred_refuses_open",
+        before["status"] == "OPENED"
+        and rotated.era in destroyed
+        and after["status"] == "REFUSED"
+        and "destroyed" in after["reason"].lower(),
+    )
+    after_shred_refused = _raises(
+        (BL.LifeError, EVLT.EraVaultError),
+        lambda: EVLT.open_with_shares(
             rotated_blob,
+            store_path=rotated_vault_store,
             shards=rotated_split["shards"][:k],
             metadata=rotated_split["metadata"],
             era=rotated.era,
             habitat=habitat,
-        )
-        _check(
-            checks,
-            "shred_removes_store_copy_but_shares_rederive",
-            after_shred_open == rotated_payload,
-        )
+        ),
+    )
+    _check(
+        checks,
+        "shred_removes_store_copy_and_shares_cannot_rederive",
+        after_shred_refused,
+    )
 
     return EraFlowReport(
         ok=all(ok for _, ok in checks),

@@ -39,6 +39,7 @@ rejects test, evidence or deploy paths in the sdist (the sdist prunes them via
 `MANIFEST.in`), local filesystem path markers, and private-key markers. The
 gate prints `ARTEFACT_AUDIT ok` only when both artefacts pass.
 
-The build and scan gate is local only. No artefact is published to PyPI, no
-new Bubble version or tag is created, and the frozen v1.0.0 release assets are
-not changed.
+The build and scan gate is local only. No artefact is published to PyPI and no
+new Bubble version or tag is created. The r12 v1.0.0 release was updated in
+place: code `687e762`, tag point `9335a73`, wheel sha256
+`631c892c3d20412cedce08fccda2ba92e401096e9fd2cd76c5c76873925df37b`.

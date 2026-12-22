@@ -5,8 +5,10 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import os
 import subprocess
 import sys
+import tempfile
 
 import pytest
 
@@ -15,6 +17,7 @@ import ceremony as CE
 import production_metrics as PM
 import era_custody as EC
 import era_kdf as EK
+import era_vault as EV
 import germline_soma as GS
 import production_common as PC
 
@@ -70,6 +73,10 @@ def _split():
 
 def _operation(split, request, *, plaintext=b"ceremony-secret", blob=None):
     habitat = b"ceremony-habitat"
+    vault_store = os.path.join(
+        tempfile.gettempdir(),
+        "bubble-ceremony-vault-" + request["root_commitment"][:16],
+    )
     return {
         "shards": [base64.b64encode(shard).decode("ascii") for shard in split["shards"]],
         "metadata": split["metadata"],
@@ -79,6 +86,7 @@ def _operation(split, request, *, plaintext=b"ceremony-secret", blob=None):
         "purpose": request["purpose"],
         "plaintext": plaintext.hex(),
         "blob": blob.hex() if blob is not None else "",
+        "vault_store": vault_store,
     }
 
 
@@ -128,9 +136,10 @@ def test_ceremony_seal_and_open_are_scoped_and_round_trip(tmp_path):
     coordinator = _coordinator(tmp_path, domain_keys)
     operation = _operation(split, request, plaintext=b"sealed-by-ceremony")
     sealed = coordinator.execute(request, _approvals(request, keys), operation=operation)
-    # The sealed blob opens through the frozen primitive with the same shares.
-    opened = EC.open_with_shares(
+    # The sealed blob opens through the production era vault with the same shares.
+    opened = EV.open_with_shares(
         bytes.fromhex(sealed["blob"]),
+        store_path=operation["vault_store"],
         shards=split["shards"],
         metadata=split["metadata"],
         era=request["target_era"],

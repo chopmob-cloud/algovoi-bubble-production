@@ -5,8 +5,8 @@ It consumes the frozen AlgoVoi Bubble v1.0.0 source without changing the ERA
 KDF, the seal format, or the independent I9 destruction path.
 
 **Status:** local prototype, unpublished, not part of the v1.0.0 release or its
-evidence bundle. It requires Bubble v1.0.0 source on `PYTHONPATH` (the frozen
-tree checked out beside this repository).
+evidence bundle. It requires the r12 Bubble v1.0.0 source (`687e762`, tag point
+`9335a73`) on `PYTHONPATH`, checked by `conftest.py` before tests run.
 
 ## Slices
 
@@ -43,11 +43,12 @@ tree checked out beside this repository).
 5. **Complete ERA production flow** (`era_production_flow.py`) — wires the
    production overlays through frozen Bubble ERA primitives end to end:
    profile gate, 3-of-n root split, custodians and anchored surfacing,
-   amphibious quorum, `era_custody` reconstruction and seal/open, `era_kdf`
-   field binding, germline-approved rotation, new split and re-seal, old/new
-   root separation, and ERA store shred refusal with the disclosed
-   shares-rederive limit. The flow returns a named check report and
-   `assert_era_flow` fails closed on any false check.
+   amphibious quorum, `era_custody` reconstruction and the era vault
+   (`EpochStore.create()` plus `bubble_life.seal()`), `era_kdf` field binding,
+   germline-approved rotation, new split and re-seal, old/new root separation,
+   and ERA store shred refusal where the random era key is destroyed. The flow
+   returns a named check report and `assert_era_flow` fails closed on any false
+   check.
 6. **Phase 2 broker and audit** (`broker_service.py`, `broker_client.py`,
    `audit_log.py`) — an out-of-process broker engine and Unix-socket transport
    with hybrid-signed caller requests, per-caller operation/algorithm policy,
@@ -71,8 +72,8 @@ tree checked out beside this repository).
    `rotation.py`) — a short-lived ceremony request bound to signed distinct
    domain approvals, one-time certificate and nonce replay state; a separate
    worker subprocess reconstructs the root only transiently through frozen
-   `era_custody` and returns scoped era-key, seal or open results, refusing
-   root-return actions and wrong root commitments. Rotation re-seals items in
+   `era_custody` and returns scoped era-key, era-vault seal or open results,
+   refusing root-return actions and wrong root commitments. Rotation re-seals items in
    resumable persisted batches, verifies old/new plaintext equality before
    finalize and retirement, enforces routine vetoes, and requires signed owner
    authorisation plus threshold distinct signed quorum authorisations for

@@ -47,7 +47,7 @@ def test_era_flow_runs_complete_lifecycle_end_to_end():
         "rotated_split_and_seal_round_trip",
         "old_ciphertext_old_root_limit",
         "era_store_shred_refuses_open",
-        "shred_removes_store_copy_but_shares_rederive",
+        "shred_removes_store_copy_and_shares_cannot_rederive",
     ):
         assert name in checks
         assert checks[name] is True

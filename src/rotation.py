@@ -18,6 +18,7 @@ import threading
 from typing import Any
 
 import era_custody as EC
+import era_vault as EV
 import germline_soma as GS
 from production_common import (
     HybridKeyPair,
@@ -222,6 +223,7 @@ class RotationManager:
         germline_public: HybridPublicKey,
         revocation_policy: RevocationPolicy | None = None,
         state_path: str | os.PathLike[str],
+        new_vault_path: str | os.PathLike[str] | None = None,
     ) -> None:
         if not isinstance(plan, RotationPlan):
             raise RotationError("plan must be a RotationPlan")
@@ -239,6 +241,11 @@ class RotationManager:
         self._germline_public = germline_public
         self._revocation_policy = revocation_policy
         self._state_path = Path(state_path)
+        self._new_vault_path = (
+            Path(new_vault_path)
+            if new_vault_path is not None
+            else self._state_path.with_name(self._state_path.name + ".vault")
+        )
         self._lock = threading.RLock()
         self._state = self._load()
 
@@ -252,6 +259,7 @@ class RotationManager:
             "old_commitment": self._plan.old_commitment,
             "new_commitment": self._plan.new_commitment,
             "items": {},
+            "expected_items": [],
             "finalized": False,
             "retired": False,
         }
@@ -264,14 +272,21 @@ class RotationManager:
         except (OSError, json.JSONDecodeError) as exc:
             raise RotationError("rotation state is unreadable") from exc
         expected = set(self._initial_state())
+        raw_keys = set(raw) if isinstance(raw, dict) else set()
+        if raw_keys == expected - {"expected_items"}:
+            raw["expected_items"] = []
+            raw_keys = expected
         if (
             not isinstance(raw, dict)
-            or set(raw) != expected
+            or raw_keys != expected
             or raw.get("schema") != STATE_SCHEMA
             or raw.get("plan_id") != self._plan.action_digest
             or raw.get("old_commitment") != self._plan.old_commitment
             or raw.get("new_commitment") != self._plan.new_commitment
             or not isinstance(raw.get("items"), dict)
+            or not isinstance(raw.get("expected_items"), list)
+            or any(not isinstance(item, str) for item in raw["expected_items"])
+            or len(set(raw["expected_items"])) != len(raw["expected_items"])
             or not isinstance(raw.get("finalized"), bool)
             or not isinstance(raw.get("retired"), bool)
         ):
@@ -313,12 +328,8 @@ class RotationManager:
                 raise RotationError("rotation is already finalized")
             if self._state["retired"]:
                 raise RotationError("rotation is already retired")
-            done: list[str] = []
-            for item_id in sorted(data):
-                if len(done) >= batch_size:
-                    break
-                if item_id in self._state["items"]:
-                    continue
+            expected_items = sorted(data)
+            for item_id in expected_items:
                 entry = data[item_id]
                 if (
                     not isinstance(entry, dict)
@@ -327,6 +338,19 @@ class RotationManager:
                     or not isinstance(entry["habitat"], bytes)
                 ):
                     raise RotationError("rotation item is malformed")
+            merged_expected = sorted(
+                set(self._state["expected_items"]) | set(expected_items)
+            )
+            if merged_expected != self._state["expected_items"]:
+                self._state["expected_items"] = merged_expected
+                self._save(self._state)
+            done: list[str] = []
+            for item_id in expected_items:
+                if len(done) >= batch_size:
+                    break
+                if item_id in self._state["items"]:
+                    continue
+                entry = data[item_id]
                 try:
                     plaintext = EC.open_with_shares(
                         entry["old_blob"],
@@ -335,8 +359,9 @@ class RotationManager:
                         era=self._plan.old_soma.era,
                         habitat=entry["habitat"],
                     )
-                    new_blob = EC.seal_with_shares(
+                    new_blob = EV.seal_with_shares(
                         plaintext,
+                        store_path=self._new_vault_path,
                         shards=self._new_shards,
                         metadata=self._new_metadata,
                         era=self._plan.old_soma.era + 1,
@@ -358,6 +383,9 @@ class RotationManager:
             items = self._state["items"]
             if not items:
                 raise RotationError("no re-sealed items to verify")
+            missing = sorted(set(self._state["expected_items"]) - set(items))
+            if missing:
+                raise RotationError("rotation has un-re-sealed items")
             for entry in items.values():
                 try:
                     old_plain = EC.open_with_shares(
@@ -367,8 +395,9 @@ class RotationManager:
                         era=self._plan.old_soma.era,
                         habitat=bytes.fromhex(entry["habitat"]),
                     )
-                    new_plain = EC.open_with_shares(
+                    new_plain = EV.open_with_shares(
                         bytes.fromhex(entry["new_blob"]),
+                        store_path=self._new_vault_path,
                         shards=self._new_shards,
                         metadata=self._new_metadata,
                         era=self._plan.old_soma.era + 1,

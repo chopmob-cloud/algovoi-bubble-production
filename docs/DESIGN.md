@@ -2,10 +2,12 @@
 
 ## Where this sits
 
-The frozen public Bubble v1.0.0 release remains at commit `1f92c38` (r11) and is
-not modified by this package. The package is a post-v1, private production
-strand: its modules add policy and visibility around ERA custody rather than
-changing key derivation, the seal format or I9.
+The frozen public Bubble v1.0.0 release has been updated in place to the r12
+shredding fix: code commit `687e762` (gated); tag point `9335a73` (one evidence
+file added after the gated commit); wheel sha256 `631c892c3d20412cedce08fccda2ba92e401096e9fd2cd76c5c76873925df37b`.
+The package is a post-v1, private production strand: its modules add policy and
+visibility around ERA custody and use the r12 `EpochStore.create()` /
+`bubble_life.seal()` era-vault path for data sealing.
 
 ## Threat model for the three slices
 
@@ -128,14 +130,18 @@ production deployment to operate the broker and signer outside custodian hosts.
   and nonce in durable state, then invokes `ceremony_worker.py` as a separate
   subprocess. The worker reconstructs the root only inside frozen
   `era_custody.RootCustody` for one scoped operation (`derive_era_key`,
-  `seal`, `open`) and returns only that result. Root-return actions, mismatched
-  root commitments and below-threshold shard sets fail closed. The worker is a
+  `seal`, `open`) and returns only that result. Seal/open use `era_vault.py`:
+  root shares derive a per-root vault key, random per-era keys live in
+  `EpochStore`, and data is sealed with `bubble_life.seal()`. Root-return
+  actions, mismatched root commitments and below-threshold shard sets fail
+  closed. The worker is a
   separate process on the same host by default; software memory wiping is best
   effort and not HSM equivalence.
 - `rotation.py` plans a germline-approved rotation, re-seals active items in
   resumable persisted batches, and stores ciphertexts, habitat and commitments
-  but no root material. `verify_reseal` opens every old and new ciphertext and
-  compares plaintext. `finalize` verifies before applying the lineage change
+  but no root material. `verify_reseal` opens every old legacy ciphertext and
+  every new era-vault ciphertext and compares plaintext, and refuses while any
+  expected item is un-re-sealed. `finalize` verifies before applying the lineage change
   and enforces governance: routine rotations are blocked by a valid veto,
   while revocation requires a hybrid-signed owner authorisation and threshold
   distinct hybrid-signed quorum authorisations, each bound to the revocation
@@ -154,16 +160,17 @@ primitives:
 - `era_custody.RootCustody.key_at` and `era_kdf.derive_era_key` compared with
   `bubble_life.key_at` and `SomaState.era_key`; every KDF field is varied to
   show it is bound.
-- Seal and open through `era_custody.seal_with_shares` /
-  `open_with_shares`, wrong era/habitat and cross-root refusals.
+- Seal and open through `era_vault.seal_with_shares` /
+  `open_with_shares` on top of `EpochStore.create()` and `bubble_life.seal()`,
+  with wrong era/habitat and cross-root refusals.
 - Amphibious quorum (water and air, distinct domains) for the action and the
   rotation, fail-closed before sealing and before rotation if either quorum is
   refused; anchored surfacing for every custodian; missing surfacing only
   quarantines and raises a rotation alarm.
 - Germline-approved rotation to a new root and era, new split and re-seal,
   old/new cross-open refusals, and the disclosed old-ciphertext limit.
-- Frozen epoch store seal verification and shred refusal, with the disclosed
-  limitation that shares still rederive the key.
+- Era-vault store seal verification and shred refusal; destroying the random
+  era key removes the stored copy, and root shares cannot rederive it.
 
 The Phase 1 flow is a local integration and test harness; Phases 2 and 3 add
 the broker, audit, witness, ceremony and rotation controls as separate tested

@@ -6,7 +6,7 @@ KDF, the seal format, or the independent I9 destruction path.
 
 **Status:** published 0.1.0 on PyPI and as a public GitHub repository,
 separate from the v1.0.0 core release and its evidence bundle. It requires the
-final Bubble v1.0.0 source (`84a9320`, tag point `84a9320`) via `BUBBLE_SRC`;
+final Bubble v1.0.0 source (`84a9320`, tag point `9c0b1843`) via `BUBBLE_SRC`;
 `conftest.py` verifies the pinned source digest before tests run. Stage 6
 shadow-pilot status is recorded in `docs/SHADOW-PILOT.md`.
 

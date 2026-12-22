@@ -5,9 +5,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 SRC = ROOT / "src"
 BUBBLE_CORE_COMMIT = "84a9320e5d60828d1165687fbae96b261fdf3017"  # pragma: allowlist secret
-BUBBLE_CORE_TAG_POINT = "84a9320e5d60828d1165687fbae96b261fdf3017"  # pragma: allowlist secret
+BUBBLE_CORE_TAG_POINT = "9c0b184326d3eb78f97aaa4e4a64a47832a62086"  # pragma: allowlist secret
 BUBBLE_CORE_WHEEL_SHA256 = "4a8be00c7d7309dad47aa25250caa87419e78fed144e2b9d38dba6a4b3cf9d1a"  # pragma: allowlist secret
-BUBBLE_CORE_SOURCE_SHA256 = "462aca49c540cec5e9a1ef9f16f2eabb93f4058ba521733ba495291a6b90dfdd"  # pragma: allowlist secret
+BUBBLE_CORE_SOURCE_SHA256 = "1f781320879b58ba07f1814a1e74a72d3f784912e267a11df0b9a796d3901000"  # pragma: allowlist secret
 BUBBLE_SRC_ENV = os.environ.get("BUBBLE_SRC", "")
 if not BUBBLE_SRC_ENV:
     raise RuntimeError(

@@ -42,5 +42,5 @@ gate prints `ARTEFACT_AUDIT ok` only when both artefacts pass.
 The build and scan gate runs locally before publication; release 0.1.0 is
 published to PyPI after passing this gate. No new Bubble core version or tag
 is created. The v1.0.0 release was updated in place
-to r12 + F4/F5: code `84a9320`, tag point `84a9320`, wheel sha256
+to r12 + F4/F5: code `84a9320`, tag point `9c0b1843`, wheel sha256
 `4a8be00c7d7309dad47aa25250caa87419e78fed144e2b9d38dba6a4b3cf9d1a`.

@@ -2,7 +2,7 @@
 
 This package is the post-v1 software-only production strand for AlgoVoi Bubble.
 It consumes the final public v1.0.0 source (r12 + F4/F5, code commit `84a9320`,
-tag point `84a9320`) via `BUBBLE_SRC` (not `PYTHONPATH`); it does not change the
+tag point `9c0b1843`) via `BUBBLE_SRC` (not `PYTHONPATH`); it does not change the
 ERA KDF, seal format, I9 destruction path, version or release tag. Apply the
 updated release with `git fetch --force --tags` and force-reinstall the updated
 wheel.

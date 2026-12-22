@@ -1,0 +1,8 @@
+# Stage 5 supply-chain and artefact audit (2026-12-22)
+Command: SOURCE_DATE_EPOCH=1767225600 python scripts/supply_chain_check.py
+Tree: fcd6891 + core pin/docs/Stage 6 D2 changes
+
+ARTEFACT_AUDIT ok
+REPRODUCIBLE algovoi_bubble_production-0.1.0-py3-none-any.whl 169ec957bcb530b6aa75a9f07caca2046232ab8dc1907ea9121b26a8f4325c2c
+REPRODUCIBLE algovoi_bubble_production-0.1.0.tar.gz 2d9819a8ea0ad1d0d95a8cd16f2a513761759adec4377d0e6d00896dd09df526
+{"failures": [], "ok": true}

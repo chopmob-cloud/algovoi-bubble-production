@@ -1,9 +1,11 @@
 # Stage 6 shadow pilot scaffolding (M5)
 
-Status: **DRAFT - NOT ACTIVE.** This directory holds written scaffolding and
-templates only. No pilot has started, no adopter has been named, and nothing
-here is evidence that any pilot step has been performed, measured or audited.
-It contains no executable code.
+Status: **READY — NOT YET ACTIVE.** This directory holds written scaffolding and
+templates, and the signed D2 scope
+`scope-2026-12-22-algovoi.md` (AlgoVoi internal shadow pilot; Chris Hopley as
+adopter and operator contact). No pilot has started and nothing here is
+evidence that any pilot step has been performed, measured or audited. It
+contains no executable code.
 
 ## Purpose
 
@@ -47,14 +49,19 @@ values. Where a figure was not measured, write `not measured`.
 
 Red Team findings are not waived because the pilot is live.
 
-## Activation preconditions (all required, none currently met)
+## Activation preconditions (all required; remaining items not met)
 
-- **D2 decided:** a named shadow-pilot adopter and written scope. D2 is
-  currently undecided.
+- **D2 decided:** a named shadow-pilot adopter and written scope. Met
+  2026-12-22: AlgoVoi internal shadow pilot; scope
+  `scope-2026-12-22-algovoi.md`.
 - Previously reported Stage 0-5 code findings remediated and re-reviewed. This
   scaffolding does not fix them.
-- A Stage 5 artefact exists and has passed its audit.
+- A Stage 5 artefact exists and has passed its audit. Met 2026-12-22:
+  `evidence/stage5-supply-chain-20261222.txt`; wheel sha256
+  `169ec957bcb530b6aa75a9f07caca2046232ab8dc1907ea9121b26a8f4325c2c`.
 - Scope signed, fence checklist passed, evidence room and incident log created.
-- A separate recorded activation decision by the owner.
+  Scope is signed; the fence checklist, evidence room and incident log are not
+  yet created for the day-0 run.
+- A separate recorded activation decision by the owner. Not yet recorded.
 
 Until all are recorded, do not start, and do not describe the pilot as started.

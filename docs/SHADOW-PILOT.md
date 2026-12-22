@@ -1,9 +1,12 @@
 # Stage 6 shadow pilot (M5)
 
-DRAFT - NOT ACTIVE
-Status: **planned, not active.** Scaffolding only; see `deploy/pilot/`. D2 (a
-named shadow-pilot adopter and written scope) is undecided, so no pilot has
-started and nothing here is evidence of operation.
+READY — NOT YET ACTIVE
+Status: **READY — NOT YET ACTIVE.** D2 is decided (2026-12-22): the adopter is
+AlgoVoi internal shadow pilot, with Chris Hopley named as adopter and operator
+contact in `deploy/pilot/scope-2026-12-22-algovoi.md`. Activation is still
+pending the day-0 environment, the passed pre-start fence checklist and the
+recorded owner activation decision; no pilot operations have started and
+nothing here is evidence of operation.
 
 ## Purpose
 

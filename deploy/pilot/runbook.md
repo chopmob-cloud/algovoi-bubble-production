@@ -6,10 +6,10 @@ recorded as met. It complements `../../docs/OPERATIONS-RUNBOOK.md`.
 
 ## 1. Pre-start checklist
 
-- [ ] D2 decided; adopter and operator contact named in the signed scope.
+- [x] D2 decided; adopter and operator contact named in the signed scope.
 - [ ] Prior Stage 0-5 findings remediated and re-reviewed.
-- [ ] Stage 5 artefact identified and audited.
-- [ ] Scope signed; planned dates recorded.
+- [x] Stage 5 artefact identified and audited.
+- [x] Scope signed; planned dates recorded.
 - [ ] Fence checklist passed (`fence-checklist.md`).
 - [ ] Evidence room created; evidence manifest initialised.
 - [ ] Incident log created (kept even if empty).

@@ -244,303 +244,101 @@ def run_era_flow(
     if era > BL.MAX_EPOCH:
         raise EraFlowError("era exceeds supported maximum")
 
-    checks: list[tuple[str, bool]] = []
-    germline = GS.create_germline()
-    soma = GS.create_soma(era=era)
-    k = parsed.threshold.k
-    n = parsed.threshold.n
-    split = EC.split_root(soma.root, threshold=k, shares=n)
-    topology = _build_topology(parsed, split)
-    profile_report = PP.validate_production_profile(parsed, topology)
-    if not profile_report.ok:
-        raise EraFlowError(
-            "production profile refused: " + ", ".join(profile_report.refusals)
-        )
-    _check(checks, "production_profile_ready", True)
+    vault_dir = None
+    rotated_vault_dir = None
+    try:
+        checks: list[tuple[str, bool]] = []
+        germline = GS.create_germline()
+        soma = GS.create_soma(era=era)
+        k = parsed.threshold.k
+        n = parsed.threshold.n
+        split = EC.split_root(soma.root, threshold=k, shares=n)
+        topology = _build_topology(parsed, split)
+        profile_report = PP.validate_production_profile(parsed, topology)
+        if not profile_report.ok:
+            raise EraFlowError(
+                "production profile refused: " + ", ".join(profile_report.refusals)
+            )
+        _check(checks, "production_profile_ready", True)
 
-    commitments = split["commitments"]
-    shards = split["shards"]
-    metadata = split["metadata"]
-    _check(
-        checks,
-        "root_split_matches_metadata",
-        split["k"] == k
-        and split["n"] == n
-        and len(shards) == n
-        and len(commitments) == n
-        and metadata["k"] == k
-        and metadata["n"] == n
-        and metadata["root_commitment"] == split["root_commitment"],
-    )
-    _check(
-        checks,
-        "below_threshold_refused",
-        _raises(
-            EC.CustodyValidationError,
-            lambda: EC.reconstruct_root(shards[: k - 1], metadata=metadata),
-        ),
-    )
-    tampered = bytearray(shards[0])
-    tampered[-1] ^= 1
-    _check(
-        checks,
-        "tampered_shard_refused",
-        _raises(
-            EC.CustodyValidationError,
-            lambda: EC.reconstruct_root(
-                [bytes(tampered)] + list(shards[1:k]), metadata=metadata
-            ),
-        ),
-    )
-    reconstructed = EC.reconstruct_root(shards[:k], metadata=metadata)
-    _check(checks, "reconstruct_matches_soma_root", bytes(reconstructed) == soma.root)
-
-    kwargs = {
-        "suite_id": "bubble-production-flow-v1",
-        "era": era,
-        "habitat_digest": hashlib.sha256(habitat).digest(),
-        "mlkem_ct_digest": hashlib.sha256(b"flow-ct").digest(),
-        "purpose": "era",
-    }
-    with EC.RootCustody(shards[:k], metadata=metadata) as custody:
-        era_key = custody.key_at(era)
+        commitments = split["commitments"]
+        shards = split["shards"]
+        metadata = split["metadata"]
         _check(
             checks,
-            "era_key_matches_soma_and_bubble_life",
-            era_key == soma.era_key(era) == BL.key_at(soma.root, era),
+            "root_split_matches_metadata",
+            split["k"] == k
+            and split["n"] == n
+            and len(shards) == n
+            and len(commitments) == n
+            and metadata["k"] == k
+            and metadata["n"] == n
+            and metadata["root_commitment"] == split["root_commitment"],
         )
-        derived = custody.derive_era_key(**kwargs)
-        expected_derived = EK.derive_era_key(soma.root, **kwargs)
-        altered = [
-            {**kwargs, "suite_id": "other-suite"},
-            {**kwargs, "era": era + 1},
-            {**kwargs, "habitat_digest": hashlib.sha256(b"other-habitat").digest()},
-            {**kwargs, "mlkem_ct_digest": hashlib.sha256(b"other-ct").digest()},
-            {**kwargs, "purpose": "other-purpose"},
-        ]
         _check(
             checks,
-            "era_kdf_fields_bound",
-            derived == expected_derived
-            and all(custody.derive_era_key(**change) != derived for change in altered),
-        )
-
-    vault_dir = tempfile.TemporaryDirectory(prefix="bubble-era-flow-vault-")
-    vault_store = vault_dir.name
-    sealed = EVLT.seal_with_shares(
-        payload,
-        store_path=vault_store,
-        shards=shards[:k],
-        metadata=metadata,
-        era=era,
-        habitat=habitat,
-    )
-    opened = EVLT.open_with_shares(
-        sealed,
-        store_path=vault_store,
-        shards=shards[:k],
-        metadata=metadata,
-        era=era,
-        habitat=habitat,
-    )
-    _check(checks, "era_seal_open_round_trip", opened == payload)
-    _check(
-        checks,
-        "wrong_era_and_habitat_refused",
-        _raises(
-            (BL.LifeError, EVLT.EraVaultError),
-            lambda: EVLT.open_with_shares(
-                sealed,
-                store_path=vault_store,
-                shards=shards[:k],
-                metadata=metadata,
-                era=era + 1,
-                habitat=habitat,
+            "below_threshold_refused",
+            _raises(
+                EC.CustodyValidationError,
+                lambda: EC.reconstruct_root(shards[: k - 1], metadata=metadata),
             ),
         )
-        and _raises(
-            (BL.LifeError, EVLT.EraVaultError),
-            lambda: EVLT.open_with_shares(
-                sealed,
-                store_path=vault_store,
-                shards=shards[:k],
-                metadata=metadata,
-                era=era,
-                habitat=b"wrong-habitat",
-            ),
-        ),
-    )
-    other = EC.split_root(GS.create_soma_root(), threshold=k, shares=n)
-    _check(
-        checks,
-        "cross_root_open_refused",
-        _raises(
-            (BL.LifeError, EVLT.EraVaultError),
-            lambda: EVLT.open_with_shares(
-                sealed,
-                store_path=vault_store,
-                shards=other["shards"][:k],
-                metadata=other["metadata"],
-                era=era,
-                habitat=habitat,
-            ),
-        ),
-    )
-
-    request, registry, quorum_ok, phases_bind = _quorum(
-        action_digest=hashlib.sha256(payload).hexdigest(),
-        era=era,
-        threshold=k,
-        count=n,
-        request_id="flow-action",
-        nonce="flow-action-nonce",
-    )
-    if not (quorum_ok and phases_bind):
-        raise EraFlowError("action quorum refused")
-    _check(
-        checks,
-        "quorum_requires_both_phases",
-        quorum_ok and phases_bind and len(registry) == n,
-    )
-
-    entries = _custodians(commitments)
-    monitor = _surface(entries, era)
-    surfacing_report = monitor.evaluate(era=era)
-    _check(
-        checks,
-        "surfacing_complete_for_era",
-        surfacing_report.ok is True and surfacing_report.missing == (),
-    )
-    partial_entries = entries[:-1]
-    partial_monitor = SF.SurfacingMonitor(
-        {custodian.custodian_id: custodian for custodian, _ in entries}
-    )
-    for custodian, keypair in partial_entries:
-        partial_monitor.submit(
-            SF.make_surfacing_record(custodian, keypair, era=era, counter=1),
-            anchor=_anchor,
-        )
-    partial_report = partial_monitor.evaluate(era=era)
-    _check(
-        checks,
-        "missing_surfacing_quarantines_without_destroying",
-        partial_report.ok is False
-        and partial_report.missing == ("d" + str(n),)
-        and partial_report.quarantined == partial_report.missing
-        and partial_report.requires_rotation is True
-        and partial_report.shares_destroyed is False
-        and partial_report.destruction_independent is True
-        and not hasattr(partial_monitor, "destroy"),
-    )
-
-    new_root = GS.create_soma_root()
-    approval = GS.approve_rotation(
-        germline, soma, new_root, reason="complete flow rotation"
-    )
-    _, _, rotation_quorum_ok, rotation_phases_bind = _quorum(
-        action_digest=hashlib.sha256(b"rotation:" + new_root).hexdigest(),
-        era=soma.era,
-        threshold=k,
-        count=n,
-        request_id="flow-rotation",
-        nonce="flow-rotation-nonce",
-    )
-    if not (rotation_quorum_ok and rotation_phases_bind):
-        raise EraFlowError("rotation quorum refused")
-    _check(
-        checks,
-        "rotation_requires_quorum",
-        rotation_quorum_ok and rotation_phases_bind,
-    )
-    _check(
-        checks,
-        "rotation_approved_by_germline",
-        _raises(
-            GS.RotationError,
-            lambda: GS.apply_rotation(
-                soma, approval, GS.create_soma_root(), germline.public
+        tampered = bytearray(shards[0])
+        tampered[-1] ^= 1
+        _check(
+            checks,
+            "tampered_shard_refused",
+            _raises(
+                EC.CustodyValidationError,
+                lambda: EC.reconstruct_root(
+                    [bytes(tampered)] + list(shards[1:k]), metadata=metadata
+                ),
             ),
         )
-        and _raises(
-            GS.RotationError,
-            lambda: GS.apply_rotation(
-                soma, approval, new_root, GS.create_germline().public
-            ),
-        ),
-    )
-    rotated = GS.apply_rotation(soma, approval, new_root, germline.public)
-    _check(
-        checks,
-        "rotation_advances_lineage",
-        rotated.generation == soma.generation + 1
-        and rotated.era == soma.era + 1
-        and rotated.commitment != soma.commitment
-        and rotated.era_key(rotated.era) == BL.key_at(rotated.root, rotated.era),
-    )
+        reconstructed = EC.reconstruct_root(shards[:k], metadata=metadata)
+        _check(checks, "reconstruct_matches_soma_root", bytes(reconstructed) == soma.root)
 
-    rotated_split = EC.split_root(rotated.root, threshold=k, shares=n)
-    rotated_vault_dir = tempfile.TemporaryDirectory(
-        prefix="bubble-era-flow-rotated-vault-"
-    )
-    rotated_vault_store = rotated_vault_dir.name
-    rotated_topology = _build_topology(parsed, rotated_split)
-    rotated_profile_report = PP.validate_production_profile(parsed, rotated_topology)
-    _check(
-        checks,
-        "production_profile_ready_after_rotation",
-        rotated_profile_report.ok is True,
-    )
-    rotated_entries = _custodians(rotated_split["commitments"])
-    rotated_monitor = _surface(rotated_entries, rotated.era)
-    rotated_surfacing = rotated_monitor.evaluate(era=rotated.era)
-    rotated_payload = payload + b"|rotated"
-    rotated_blob = EVLT.seal_with_shares(
-        rotated_payload,
-        store_path=rotated_vault_store,
-        shards=rotated_split["shards"][:k],
-        metadata=rotated_split["metadata"],
-        era=rotated.era,
-        habitat=habitat,
-    )
-    rotated_open = EVLT.open_with_shares(
-        rotated_blob,
-        store_path=rotated_vault_store,
-        shards=rotated_split["shards"][:k],
-        metadata=rotated_split["metadata"],
-        era=rotated.era,
-        habitat=habitat,
-    )
-    _check(
-        checks,
-        "rotated_split_and_seal_round_trip",
-        rotated_surfacing.ok is True
-        and rotated_open == rotated_payload
-        and rotated_split["root_commitment"] != split["root_commitment"],
-    )
-    old_opens_new = _raises(
-        (BL.LifeError, EVLT.EraVaultError),
-        lambda: EVLT.open_with_shares(
-            rotated_blob,
-            store_path=rotated_vault_store,
+        kwargs = {
+            "suite_id": "bubble-production-flow-v1",
+            "era": era,
+            "habitat_digest": hashlib.sha256(habitat).digest(),
+            "mlkem_ct_digest": hashlib.sha256(b"flow-ct").digest(),
+            "purpose": "era",
+        }
+        with EC.RootCustody(shards[:k], metadata=metadata) as custody:
+            era_key = custody.key_at(era)
+            _check(
+                checks,
+                "era_key_matches_soma_and_bubble_life",
+                era_key == soma.era_key(era) == BL.key_at(soma.root, era),
+            )
+            derived = custody.derive_era_key(**kwargs)
+            expected_derived = EK.derive_era_key(soma.root, **kwargs)
+            altered = [
+                {**kwargs, "suite_id": "other-suite"},
+                {**kwargs, "era": era + 1},
+                {**kwargs, "habitat_digest": hashlib.sha256(b"other-habitat").digest()},
+                {**kwargs, "mlkem_ct_digest": hashlib.sha256(b"other-ct").digest()},
+                {**kwargs, "purpose": "other-purpose"},
+            ]
+            _check(
+                checks,
+                "era_kdf_fields_bound",
+                derived == expected_derived
+                and all(custody.derive_era_key(**change) != derived for change in altered),
+            )
+
+        vault_dir = tempfile.TemporaryDirectory(prefix="bubble-era-flow-vault-")
+        vault_store = vault_dir.name
+        sealed = EVLT.seal_with_shares(
+            payload,
+            store_path=vault_store,
             shards=shards[:k],
             metadata=metadata,
-            era=rotated.era,
-            habitat=habitat,
-        ),
-    )
-    new_opens_old = _raises(
-        (BL.LifeError, EVLT.EraVaultError),
-        lambda: EVLT.open_with_shares(
-            sealed,
-            store_path=vault_store,
-            shards=rotated_split["shards"][:k],
-            metadata=rotated_split["metadata"],
             era=era,
             habitat=habitat,
-        ),
-    )
-    old_opens_old = (
-        EVLT.open_with_shares(
+        )
+        opened = EVLT.open_with_shares(
             sealed,
             store_path=vault_store,
             shards=shards[:k],
@@ -548,85 +346,293 @@ def run_era_flow(
             era=era,
             habitat=habitat,
         )
-        == payload
-    )
-    _check(
-        checks,
-        "old_and_new_roots_are_domain_separated",
-        old_opens_new and new_opens_old,
-    )
-    _check(checks, "old_ciphertext_old_root_limit", old_opens_old)
+        _check(checks, "era_seal_open_round_trip", opened == payload)
+        _check(
+            checks,
+            "wrong_era_and_habitat_refused",
+            _raises(
+                (BL.LifeError, EVLT.EraVaultError),
+                lambda: EVLT.open_with_shares(
+                    sealed,
+                    store_path=vault_store,
+                    shards=shards[:k],
+                    metadata=metadata,
+                    era=era + 1,
+                    habitat=habitat,
+                ),
+            )
+            and _raises(
+                (BL.LifeError, EVLT.EraVaultError),
+                lambda: EVLT.open_with_shares(
+                    sealed,
+                    store_path=vault_store,
+                    shards=shards[:k],
+                    metadata=metadata,
+                    era=era,
+                    habitat=b"wrong-habitat",
+                ),
+            ),
+        )
+        other = EC.split_root(GS.create_soma_root(), threshold=k, shares=n)
+        _check(
+            checks,
+            "cross_root_open_refused",
+            _raises(
+                (BL.LifeError, EVLT.EraVaultError),
+                lambda: EVLT.open_with_shares(
+                    sealed,
+                    store_path=vault_store,
+                    shards=other["shards"][:k],
+                    metadata=other["metadata"],
+                    era=era,
+                    habitat=habitat,
+                ),
+            ),
+        )
 
-    rotated_request, _, rotated_quorum_ok, _ = _quorum(
-        action_digest=hashlib.sha256(rotated_payload).hexdigest(),
-        era=rotated.era,
-        threshold=k,
-        count=n,
-        request_id="flow-action-rotated",
-        nonce="flow-action-rotated-nonce",
-    )
-    _check(checks, "rotated_era_quorum_ok", rotated_quorum_ok)
+        request, registry, quorum_ok, phases_bind = _quorum(
+            action_digest=hashlib.sha256(payload).hexdigest(),
+            era=era,
+            threshold=k,
+            count=n,
+            request_id="flow-action",
+            nonce="flow-action-nonce",
+        )
+        if not (quorum_ok and phases_bind):
+            raise EraFlowError("action quorum refused")
+        _check(
+            checks,
+            "quorum_requires_both_phases",
+            quorum_ok and phases_bind and len(registry) == n,
+        )
 
-    vault_key = EVLT.vault_key_from_shares(
-        shards=rotated_split["shards"][:k],
-        metadata=rotated_split["metadata"],
-        habitat=habitat,
-    )
-    record = {
-        "format": EV.FORMAT,
-        "era": rotated.era,
-        "epoch": rotated.era,
-        "habitat": habitat.hex(),
-        "blob": base64.b64encode(rotated_blob).decode("ascii"),
-        "plaintext_sha256": hashlib.sha256(rotated_payload).hexdigest(),
-    }
-    before = EV.verify_seal(
-        record, rotated_vault_store, vault_key=vault_key, window=EVLT.VAULT_WINDOW
-    )
-    destroyed = EV.shred_era(
-        rotated_vault_store, rotated.era, vault_key=vault_key, window=EVLT.VAULT_WINDOW
-    )
-    after = EV.verify_seal(
-        record, rotated_vault_store, vault_key=vault_key, window=EVLT.VAULT_WINDOW
-    )
-    _check(
-        checks,
-        "era_store_shred_refuses_open",
-        before["status"] == "OPENED"
-        and rotated.era in destroyed
-        and after["status"] == "REFUSED"
-        and "destroyed" in after["reason"].lower(),
-    )
-    after_shred_refused = _raises(
-        (BL.LifeError, EVLT.EraVaultError),
-        lambda: EVLT.open_with_shares(
+        entries = _custodians(commitments)
+        monitor = _surface(entries, era)
+        surfacing_report = monitor.evaluate(era=era)
+        _check(
+            checks,
+            "surfacing_complete_for_era",
+            surfacing_report.ok is True and surfacing_report.missing == (),
+        )
+        partial_entries = entries[:-1]
+        partial_monitor = SF.SurfacingMonitor(
+            {custodian.custodian_id: custodian for custodian, _ in entries}
+        )
+        for custodian, keypair in partial_entries:
+            partial_monitor.submit(
+                SF.make_surfacing_record(custodian, keypair, era=era, counter=1),
+                anchor=_anchor,
+            )
+        partial_report = partial_monitor.evaluate(era=era)
+        _check(
+            checks,
+            "missing_surfacing_quarantines_without_destroying",
+            partial_report.ok is False
+            and partial_report.missing == ("d" + str(n),)
+            and partial_report.quarantined == partial_report.missing
+            and partial_report.requires_rotation is True
+            and partial_report.shares_destroyed is False
+            and partial_report.destruction_independent is True
+            and not hasattr(partial_monitor, "destroy"),
+        )
+
+        new_root = GS.create_soma_root()
+        approval = GS.approve_rotation(
+            germline, soma, new_root, reason="complete flow rotation"
+        )
+        _, _, rotation_quorum_ok, rotation_phases_bind = _quorum(
+            action_digest=hashlib.sha256(b"rotation:" + new_root).hexdigest(),
+            era=soma.era,
+            threshold=k,
+            count=n,
+            request_id="flow-rotation",
+            nonce="flow-rotation-nonce",
+        )
+        if not (rotation_quorum_ok and rotation_phases_bind):
+            raise EraFlowError("rotation quorum refused")
+        _check(
+            checks,
+            "rotation_requires_quorum",
+            rotation_quorum_ok and rotation_phases_bind,
+        )
+        _check(
+            checks,
+            "rotation_approved_by_germline",
+            _raises(
+                GS.RotationError,
+                lambda: GS.apply_rotation(
+                    soma, approval, GS.create_soma_root(), germline.public
+                ),
+            )
+            and _raises(
+                GS.RotationError,
+                lambda: GS.apply_rotation(
+                    soma, approval, new_root, GS.create_germline().public
+                ),
+            ),
+        )
+        rotated = GS.apply_rotation(soma, approval, new_root, germline.public)
+        _check(
+            checks,
+            "rotation_advances_lineage",
+            rotated.generation == soma.generation + 1
+            and rotated.era == soma.era + 1
+            and rotated.commitment != soma.commitment
+            and rotated.era_key(rotated.era) == BL.key_at(rotated.root, rotated.era),
+        )
+
+        rotated_split = EC.split_root(rotated.root, threshold=k, shares=n)
+        rotated_vault_dir = tempfile.TemporaryDirectory(
+            prefix="bubble-era-flow-rotated-vault-"
+        )
+        rotated_vault_store = rotated_vault_dir.name
+        rotated_topology = _build_topology(parsed, rotated_split)
+        rotated_profile_report = PP.validate_production_profile(parsed, rotated_topology)
+        _check(
+            checks,
+            "production_profile_ready_after_rotation",
+            rotated_profile_report.ok is True,
+        )
+        rotated_entries = _custodians(rotated_split["commitments"])
+        rotated_monitor = _surface(rotated_entries, rotated.era)
+        rotated_surfacing = rotated_monitor.evaluate(era=rotated.era)
+        rotated_payload = payload + b"|rotated"
+        rotated_blob = EVLT.seal_with_shares(
+            rotated_payload,
+            store_path=rotated_vault_store,
+            shards=rotated_split["shards"][:k],
+            metadata=rotated_split["metadata"],
+            era=rotated.era,
+            habitat=habitat,
+        )
+        rotated_open = EVLT.open_with_shares(
             rotated_blob,
             store_path=rotated_vault_store,
             shards=rotated_split["shards"][:k],
             metadata=rotated_split["metadata"],
             era=rotated.era,
             habitat=habitat,
-        ),
-    )
-    _check(
-        checks,
-        "shred_removes_store_copy_and_shares_cannot_rederive",
-        after_shred_refused,
-    )
+        )
+        _check(
+            checks,
+            "rotated_split_and_seal_round_trip",
+            rotated_surfacing.ok is True
+            and rotated_open == rotated_payload
+            and rotated_split["root_commitment"] != split["root_commitment"],
+        )
+        old_opens_new = _raises(
+            (BL.LifeError, EVLT.EraVaultError),
+            lambda: EVLT.open_with_shares(
+                rotated_blob,
+                store_path=rotated_vault_store,
+                shards=shards[:k],
+                metadata=metadata,
+                era=rotated.era,
+                habitat=habitat,
+            ),
+        )
+        new_opens_old = _raises(
+            (BL.LifeError, EVLT.EraVaultError),
+            lambda: EVLT.open_with_shares(
+                sealed,
+                store_path=vault_store,
+                shards=rotated_split["shards"][:k],
+                metadata=rotated_split["metadata"],
+                era=era,
+                habitat=habitat,
+            ),
+        )
+        old_opens_old = (
+            EVLT.open_with_shares(
+                sealed,
+                store_path=vault_store,
+                shards=shards[:k],
+                metadata=metadata,
+                era=era,
+                habitat=habitat,
+            )
+            == payload
+        )
+        _check(
+            checks,
+            "old_and_new_roots_are_domain_separated",
+            old_opens_new and new_opens_old,
+        )
+        _check(checks, "old_ciphertext_old_root_limit", old_opens_old)
 
-    vault_dir.cleanup()
-    rotated_vault_dir.cleanup()
-    return EraFlowReport(
-        ok=all(ok for _, ok in checks),
-        checks=tuple(checks),
-        initial_generation=soma.generation,
-        rotated_generation=rotated.generation,
-        initial_era=era,
-        rotated_era=rotated.era,
-        threshold=k,
-        shares=n,
-        profile_refusals=(),
-    )
+        rotated_request, _, rotated_quorum_ok, _ = _quorum(
+            action_digest=hashlib.sha256(rotated_payload).hexdigest(),
+            era=rotated.era,
+            threshold=k,
+            count=n,
+            request_id="flow-action-rotated",
+            nonce="flow-action-rotated-nonce",
+        )
+        _check(checks, "rotated_era_quorum_ok", rotated_quorum_ok)
+
+        vault_key = EVLT.vault_key_from_shares(
+            shards=rotated_split["shards"][:k],
+            metadata=rotated_split["metadata"],
+            habitat=habitat,
+        )
+        record = {
+            "format": EV.FORMAT,
+            "era": rotated.era,
+            "epoch": rotated.era,
+            "habitat": habitat.hex(),
+            "blob": base64.b64encode(rotated_blob).decode("ascii"),
+            "plaintext_sha256": hashlib.sha256(rotated_payload).hexdigest(),
+        }
+        before = EV.verify_seal(
+            record, rotated_vault_store, vault_key=vault_key, window=EVLT.VAULT_WINDOW
+        )
+        destroyed = EV.shred_era(
+            rotated_vault_store, rotated.era, vault_key=vault_key, window=EVLT.VAULT_WINDOW
+        )
+        after = EV.verify_seal(
+            record, rotated_vault_store, vault_key=vault_key, window=EVLT.VAULT_WINDOW
+        )
+        _check(
+            checks,
+            "era_store_shred_refuses_open",
+            before["status"] == "OPENED"
+            and rotated.era in destroyed
+            and after["status"] == "REFUSED"
+            and "destroyed" in after["reason"].lower(),
+        )
+        after_shred_refused = _raises(
+            (BL.LifeError, EVLT.EraVaultError),
+            lambda: EVLT.open_with_shares(
+                rotated_blob,
+                store_path=rotated_vault_store,
+                shards=rotated_split["shards"][:k],
+                metadata=rotated_split["metadata"],
+                era=rotated.era,
+                habitat=habitat,
+            ),
+        )
+        _check(
+            checks,
+            "shred_removes_store_copy_and_shares_cannot_rederive",
+            after_shred_refused,
+        )
+
+        return EraFlowReport(
+            ok=all(ok for _, ok in checks),
+            checks=tuple(checks),
+            initial_generation=soma.generation,
+            rotated_generation=rotated.generation,
+            initial_era=era,
+            rotated_era=rotated.era,
+            threshold=k,
+            shares=n,
+            profile_refusals=(),
+        )
+    finally:
+        if vault_dir is not None:
+            vault_dir.cleanup()
+        if rotated_vault_dir is not None:
+            rotated_vault_dir.cleanup()
 
 
 def assert_era_flow(report: EraFlowReport) -> None:

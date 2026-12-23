@@ -39,13 +39,14 @@ def normalize_sdist(path: Path, epoch: int) -> None:
             data = source.extractfile(member).read() if member.isfile() else None
             members.append((member, data))
     tar_buffer = io.BytesIO()
-    with tarfile.open(fileobj=tar_buffer, mode="w", format=tarfile.GNU_FORMAT) as target:
+    with tarfile.open(fileobj=tar_buffer, mode="w", format=tarfile.PAX_FORMAT) as target:
         for member, data in members:
             member.mtime = epoch
             member.uid = 0
             member.gid = 0
             member.uname = ""
             member.gname = ""
+            member.pax_headers = {}
             if data is None:
                 target.addfile(member)
             else:

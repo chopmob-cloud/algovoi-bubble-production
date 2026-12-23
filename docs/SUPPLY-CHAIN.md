@@ -27,7 +27,8 @@ The check performs four steps:
    with `evidence/sbom.cdx.json`, which must be present and valid CycloneDX.
 4. The wheel and sdist are built twice with setuptools 84.1.0 and
    `SOURCE_DATE_EPOCH`; the sdist is normalised (member mtimes, ownership and
-   gzip mtime fixed) before its SHA-256 is compared. Both hashes must match.
+   gzip mtime fixed) and written in pax tar format before its SHA-256 is
+   compared. Both hashes must match.
 
 `evidence/sbom.cdx.json` is the CycloneDX SBOM emitted by
 `pip-audit -r requirements.lock -f cyclonedx-json`; it covers the declared

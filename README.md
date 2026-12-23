@@ -1,5 +1,11 @@
 # AlgoVoi Bubble production overlays
 
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
+[![Python](https://img.shields.io/pypi/pyversions/algovoi-bubble-production)](https://pypi.org/project/algovoi-bubble-production/)
+[![PyPI](https://img.shields.io/pypi/v/algovoi-bubble-production)](https://pypi.org/project/algovoi-bubble-production/)
+[![Bubble core v1.0.0](https://img.shields.io/badge/Bubble%20core-v1.0.0-238636)](https://github.com/chopmob-cloud/algovoi-bubble/releases/tag/v1.0.0)
+[![GitHub release](https://img.shields.io/github/v/release/chopmob-cloud/algovoi-bubble-production)](https://github.com/chopmob-cloud/algovoi-bubble-production/releases/tag/v0.1.0)
+
 Additive production-strand implementation for the three ranked design slices.
 It consumes the frozen AlgoVoi Bubble v1.0.0 source without changing the ERA
 KDF, the seal format, or the independent I9 destruction path.

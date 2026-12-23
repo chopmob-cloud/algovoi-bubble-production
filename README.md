@@ -1,7 +1,7 @@
 # AlgoVoi Bubble production overlays
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
-[![Python](https://img.shields.io/pypi/pyversions/algovoi-bubble-production)](https://pypi.org/project/algovoi-bubble-production/)
+[![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)](https://pypi.org/project/algovoi-bubble-production/)
 [![PyPI](https://img.shields.io/pypi/v/algovoi-bubble-production)](https://pypi.org/project/algovoi-bubble-production/)
 [![Bubble core v1.0.0](https://img.shields.io/badge/Bubble%20core-v1.0.0-238636)](https://github.com/chopmob-cloud/algovoi-bubble/releases/tag/v1.0.0)
 [![GitHub release](https://img.shields.io/github/v/release/chopmob-cloud/algovoi-bubble-production)](https://github.com/chopmob-cloud/algovoi-bubble-production/releases/tag/v0.1.0)

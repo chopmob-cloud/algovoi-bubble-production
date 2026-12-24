@@ -2,14 +2,16 @@
 
 ## Where this sits
 
-The frozen public Bubble v1.0.0 release has been updated in place to the r12
-shredding fix and the F4/F5 provenance documentation: code commit `84a9320`
-(gated tree identical to `417631b`); tag point `9c0b1843` (docs-only; `src`
-tree identical to `84a9320`); wheel sha256
-`4a8be00c7d7309dad47aa25250caa87419e78fed144e2b9d38dba6a4b3cf9d1a`.
+The pinned Bubble v1.0.1 release carries the r12 shredding fix, the F4/F5
+provenance documentation and the custodian-bound `era_destroy` module: code
+commit `da3bfef5aa67` (gated), followed by a docs-only tag point `c6ee5ba`;
+wheel sha256
+`c946526a2059ad481806e6a0a938bc60236a2c6ba74536f9b3dde627b6f24147`.
 The package is a post-v1 production strand: its modules add policy and
 visibility around ERA custody and use the r12 `EpochStore.create()` /
-`bubble_life.seal()` era-vault path for data sealing.
+`bubble_life.seal()` era-vault path for data sealing. The v1.0.0 release
+remains at code commit `84a9320`, tag point `9c0b1843`, wheel sha256
+`4a8be00c7d7309dad47aa25250caa87419e78fed144e2b9d38dba6a4b3cf9d1a`.
 
 ## Threat model for the three slices
 

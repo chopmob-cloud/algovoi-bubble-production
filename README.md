@@ -3,16 +3,16 @@
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)](https://pypi.org/project/algovoi-bubble-production/)
 [![PyPI](https://img.shields.io/pypi/v/algovoi-bubble-production)](https://pypi.org/project/algovoi-bubble-production/)
-[![Bubble core v1.0.0](https://img.shields.io/badge/Bubble%20core-v1.0.0-238636)](https://github.com/chopmob-cloud/algovoi-bubble/releases/tag/v1.0.0)
+[![Bubble core v1.0.1](https://img.shields.io/badge/Bubble%20core-v1.0.1-238636)](https://github.com/chopmob-cloud/algovoi-bubble/releases/tag/v1.0.1)
 [![GitHub release](https://img.shields.io/github/v/release/chopmob-cloud/algovoi-bubble-production)](https://github.com/chopmob-cloud/algovoi-bubble-production/releases/tag/v0.1.0)
 
 Additive production-strand implementation for the three ranked design slices.
-It consumes the frozen AlgoVoi Bubble v1.0.0 source without changing the ERA
+It consumes the pinned AlgoVoi Bubble v1.0.1 source without changing the ERA
 KDF, the seal format, or the independent I9 destruction path.
 
-**Status:** published 0.1.0 on PyPI and as a public GitHub repository,
-separate from the v1.0.0 core release and its evidence bundle. It requires the
-final Bubble v1.0.0 source (`84a9320`, tag point `9c0b1843`) via `BUBBLE_SRC`;
+**Status:** private repository since 2026-12-24; PyPI 0.1.0 yanked. Separate
+from the v1.0.1 core release and its evidence bundle. It requires the pinned
+Bubble v1.0.1 source (`da3bfef`, tag point `c6ee5ba`) via `BUBBLE_SRC`;
 `conftest.py` verifies the pinned source digest before tests run. Stage 6
 shadow-pilot status is recorded in `docs/SHADOW-PILOT.md`.
 
@@ -140,6 +140,10 @@ shadow-pilot status is recorded in `docs/SHADOW-PILOT.md`.
 - Rotation retirement does not erase old shares. Old ciphertext remains
   readable with the old root until re-sealed and the old shares are destroyed
   through the existing independent destruction path.
+- Terminal era destruction is available in the pinned core through the
+  custodian-bound `era_destroy` module, which needs a non-exportable custodian
+  with no restorable key backup. This overlay's share-derived `era_vault` is
+  the legacy `EpochStore` path and retains the E1 limits in the core ERRATA.
 - No physical-entropy, AI-proof, quantum-proof or hardware-equivalence claim is
   made. The hybrid signatures use library CSPRNG keys and fail closed when
   ML-DSA-65 is unavailable.
@@ -150,7 +154,7 @@ shadow-pilot status is recorded in `docs/SHADOW-PILOT.md`.
 ## Test and build
 
 ```bash
-# Python 3.12 with cryptography 51.x; BUBBLE_SRC points at the frozen Bubble v1.0.0 src tree
+# Python 3.12 with cryptography 51.x; BUBBLE_SRC points at the pinned Bubble v1.0.1 src tree
 python -m pytest -q
 python scripts/mutation_check.py
 python -m build --no-isolation
@@ -181,8 +185,8 @@ Docs: [production hardening overview](docs/PRODUCTION-HARDENING.md),
 <!-- related:begin -->
 Part of the AlgoVoi **security** category — [browse the security category](https://github.com/chopmob-cloud?tab=repositories&q=topic%3Asecurity).
 
-- [`algovoi-bubble`](https://github.com/chopmob-cloud/algovoi-bubble): the Bubble v1.0.0 protocol reference release
-- [`algovoi-bubble-production-ts`](https://github.com/chopmob-cloud/algovoi-bubble-production-ts): TypeScript port of the post-v1 production overlays, bound to the frozen v1.0.0 core
+- [`algovoi-bubble`](https://github.com/chopmob-cloud/algovoi-bubble): the Bubble protocol reference release (v1.0.1 current)
+- [`algovoi-bubble-production-ts`](https://github.com/chopmob-cloud/algovoi-bubble-production-ts): TypeScript port of the post-v1 production overlays, bound to the pinned v1.0.1 core
 - [`algovoi-agent-trust-bench`](https://github.com/chopmob-cloud/algovoi-agent-trust-bench): the open adversarial x402 security test suite
 - [`algovoi-secure-hub`](https://github.com/chopmob-cloud/algovoi-secure-hub): the self-hosted security and trust hub
 - [`algovoi-advisories`](https://github.com/chopmob-cloud/algovoi-advisories): Public security advisories for AlgoVoi software and services

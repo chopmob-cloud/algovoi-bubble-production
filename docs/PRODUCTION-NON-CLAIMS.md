@@ -9,7 +9,7 @@ summary derived from it.
   dump, swap or a VM snapshot.
 - Not physical entropy, AI-proof or quantum-proof. Hybrid signatures use
   library CSPRNG keys; the ERA KDF, seal format and I9 path are unchanged from
-  frozen v1.0.0.
+  pinned v1.0.1.
 - Not protection against `k` colluding custodians or `k` driven approvers.
   Distinct domains, policy, audit and fast rotation reduce duration and blast
   radius, not the threshold.

@@ -2,7 +2,7 @@
 
 The production broker talks to signing implementations through
 `signer_adapter.SignerProvider`. This is the first adapter seam in the
-post-v1 production line; it does not change the frozen Bubble v1.0.0 core or
+post-v1 production line; it does not change the pinned Bubble v1.0.1 core or
 the ERA custody format.
 
 ## Contract

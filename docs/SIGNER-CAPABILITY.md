@@ -17,7 +17,7 @@ The composite facade therefore accepts either backend for each half:
 
 An operator chooses PKCS#11 or KMS per half through configuration; both paths
 must pass the same contract, capability, negative and mutation tests. This
-decision does not change the hybrid algorithm, the frozen Bubble v1.0.0 core
+decision does not change the hybrid algorithm, the pinned Bubble v1.0.1 core
 or the ERA custody format.
 
 ## Probe

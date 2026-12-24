@@ -1,11 +1,11 @@
 # Production hardening overview
 
 This package is the post-v1 software-only production strand for AlgoVoi Bubble.
-It consumes the final public v1.0.0 source (r12 + F4/F5, code commit `84a9320`,
-tag point `9c0b1843`) via `BUBBLE_SRC` (not `PYTHONPATH`); it does not change the
-ERA KDF, seal format, I9 destruction path, version or release tag. Apply the
-updated release with `git fetch --force --tags` and force-reinstall the updated
-wheel.
+It consumes the pinned v1.0.1 source (r12 + F4/F5 and `era_destroy`, code commit
+`da3bfef`, tag point `c6ee5ba`) via `BUBBLE_SRC` (not `PYTHONPATH`); it does not
+change the ERA KDF, seal format, I9 destruction path, version or release tag.
+Apply the updated source at the pinned tag with `BUBBLE_SRC` set to it and
+re-run the suite.
 
 ## Six properties targeted without an HSM
 

@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 """Complete ERA flow wired through the production overlays.
 
-This module is the integration seam between the frozen Bubble v1.0.0 ERA
-primitives (``era_custody``, ``bubble_life``, ``era_kdf``, ``epoch_store``
-and ``era_verify``) and the additive production overlays (germline/soma,
-amphibious quorum, surfacing, and the fail-closed production profile).
+This module is the integration seam between the pinned Bubble v1.0.1 ERA
+primitives (``era_destroy``, ``era_custody``, ``bubble_life``, ``era_kdf``,
+``epoch_store`` and ``era_verify``) and the additive production overlays
+(germline/soma, amphibious quorum, surfacing, and the fail-closed production
+profile).
 
 It demonstrates and tests one complete software-only flow:
 
@@ -12,6 +13,12 @@ profile gate -> threshold root split -> custodians and surfacing ->
 amphibious quorum -> ERA key derivation and seal/open -> germline-approved
 rotation -> new split and re-seal -> old/new domain separation -> ERA store
 shred refusal with the disclosed shares-rederive limit.
+
+Pass ``terminal_custodian`` to additionally exercise the custodian-bound
+``TerminalEraVault`` path on the rotated era: seal/open, terminal destroy,
+refusal after destroy, and refusal after restoring a pre-destroy store-index
+backup. Without a real non-exportable custodian that path is a seam check, not
+a hardware guarantee.
 
 Honest limits:
 - The profile and topology are declarations checked for consistency; they are
@@ -22,7 +29,7 @@ Honest limits:
 - Shredding the epoch store removes its stored copy and refuses normal opens;
   it does not wipe a copied key or ciphertext, and shares still rederive.
 - Old ciphertext remains readable with the old root until re-sealed.
-- This does not change the frozen ERA KDF, seal format or I9 destruction path.
+- This does not change the pinned ERA KDF, seal format or I9 destruction path.
 """
 
 from __future__ import annotations
@@ -30,12 +37,14 @@ from __future__ import annotations
 import base64
 from dataclasses import dataclass
 import hashlib
+from pathlib import Path
 import tempfile
 from typing import Any, Callable
 
 import amphibious_quorum as AQ
 import bubble_life as BL
 import era_custody as EC
+import era_destroy as ED
 import era_kdf as EK
 import era_vault as EVLT
 import era_verify as EV
@@ -229,6 +238,7 @@ def run_era_flow(
     habitat: bytes = b"flow-habitat",
     payload: bytes = b"complete ERA production flow payload",
     era: int = 1,
+    terminal_custodian: ED.EraDestroyCustodian | None = None,
 ) -> EraFlowReport:
     if not isinstance(habitat, (bytes, bytearray)) or not habitat:
         raise EraFlowError("habitat must be non-empty bytes")
@@ -246,6 +256,7 @@ def run_era_flow(
 
     vault_dir = None
     rotated_vault_dir = None
+    terminal_dir = None
     try:
         checks: list[tuple[str, bool]] = []
         germline = GS.create_germline()
@@ -617,6 +628,64 @@ def run_era_flow(
             after_shred_refused,
         )
 
+        if terminal_custodian is not None:
+            terminal_dir = tempfile.TemporaryDirectory(
+                prefix="bubble-era-flow-terminal-vault-"
+            )
+            terminal_path = Path(terminal_dir.name)
+            try:
+                terminal_vault = EVLT.TerminalEraVault(
+                    terminal_path,
+                    custodian=terminal_custodian,
+                    window=EVLT.VAULT_WINDOW,
+                )
+                terminal_blob = terminal_vault.seal(
+                    rotated_payload, era=rotated.era, habitat=habitat
+                )
+                _check(
+                    checks,
+                    "terminal_era_custodian_round_trip",
+                    terminal_vault.open(
+                        terminal_blob, era=rotated.era, habitat=habitat
+                    )
+                    == rotated_payload,
+                )
+                index_backup = (terminal_path / "index.json").read_bytes()
+                destroyed_terminal = terminal_vault.destroy(rotated.era)
+                refused_after_destroy = _raises(
+                    EVLT.EraVaultError,
+                    lambda: terminal_vault.open(
+                        terminal_blob, era=rotated.era, habitat=habitat
+                    ),
+                )
+                _check(
+                    checks,
+                    "terminal_era_destroy_refused",
+                    destroyed_terminal is True
+                    and terminal_vault.destroy(rotated.era) is False
+                    and refused_after_destroy,
+                )
+                (terminal_path / "index.json").write_bytes(index_backup)
+                restored_terminal = EVLT.TerminalEraVault(
+                    terminal_path,
+                    custodian=terminal_custodian,
+                    window=EVLT.VAULT_WINDOW,
+                )
+                _check(
+                    checks,
+                    "terminal_era_backup_cannot_resurrect",
+                    _raises(
+                        EVLT.EraVaultError,
+                        lambda: restored_terminal.open(
+                            terminal_blob, era=rotated.era, habitat=habitat
+                        ),
+                    )
+                    and restored_terminal.status(rotated.era)
+                    == ED.STATUS_DESTROYED,
+                )
+            except (EVLT.EraVaultError, ED.EraDestroyError, ED.CustodianError) as exc:
+                raise EraFlowError(f"terminal era flow refused: {exc}") from exc
+
         return EraFlowReport(
             ok=all(ok for _, ok in checks),
             checks=tuple(checks),
@@ -633,6 +702,8 @@ def run_era_flow(
             vault_dir.cleanup()
         if rotated_vault_dir is not None:
             rotated_vault_dir.cleanup()
+        if terminal_dir is not None:
+            terminal_dir.cleanup()
 
 
 def assert_era_flow(report: EraFlowReport) -> None:

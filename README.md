@@ -49,14 +49,19 @@ shadow-pilot status is recorded in `docs/SHADOW-PILOT.md`.
    profiles. `bubble-production-check` returns JSON and exit 0 only when every
    check passes.
 5. **Complete ERA production flow** (`era_production_flow.py`) — wires the
-   production overlays through frozen Bubble ERA primitives end to end:
+   production overlays through pinned Bubble ERA primitives end to end:
    profile gate, 3-of-n root split, custodians and anchored surfacing,
    amphibious quorum, `era_custody` reconstruction and the era vault
    (`EpochStore.create()` plus `bubble_life.seal()`), `era_kdf` field binding,
    germline-approved rotation, new split and re-seal, old/new root separation,
    and ERA store shred refusal where the random era key is destroyed. The flow
    returns a named check report and `assert_era_flow` fails closed on any false
-   check.
+   check. Passing `terminal_custodian` additionally runs the custodian-bound
+   `era_vault.TerminalEraVault` path: seal/open, terminal destroy, refusal after
+   destroy, and refusal after restoring a pre-destroy index backup. The legacy
+   share-derived `era_vault` functions remain the `EpochStore` path and retain
+   the E1 limits; `TerminalEraVault` is terminal only with a real non-exportable
+   custodian and no restorable key backup. `ReferenceCustodian` is a test double.
 6. **Phase 2 broker and audit** (`broker_service.py`, `broker_client.py`,
    `audit_log.py`) — an out-of-process broker engine and Unix-socket transport
    with hybrid-signed caller requests, per-caller operation/algorithm policy,
@@ -140,10 +145,13 @@ shadow-pilot status is recorded in `docs/SHADOW-PILOT.md`.
 - Rotation retirement does not erase old shares. Old ciphertext remains
   readable with the old root until re-sealed and the old shares are destroyed
   through the existing independent destruction path.
-- Terminal era destruction is available in the pinned core through the
-  custodian-bound `era_destroy` module, which needs a non-exportable custodian
-  with no restorable key backup. This overlay's share-derived `era_vault` is
-  the legacy `EpochStore` path and retains the E1 limits in the core ERRATA.
+- Terminal era destruction is available in this overlay through
+  `era_vault.TerminalEraVault` (and the optional `terminal_custodian` argument
+  to `run_era_flow`), backed by the pinned core `era_destroy` module. It needs
+  a real non-exportable custodian with no restorable key backup; the shipped
+  `ReferenceCustodian` is a test double. The share-derived `era_vault`
+  functions remain the legacy `EpochStore` path and retain the E1 limits in
+  the core ERRATA.
 - No physical-entropy, AI-proof, quantum-proof or hardware-equivalence claim is
   made. The hybrid signatures use library CSPRNG keys and fail closed when
   ML-DSA-65 is unavailable.
@@ -163,10 +171,10 @@ bubble-production-check --profile examples/production-profile.json \
   --topology examples/production-topology.json --json
 ```
 
-Expected on Windows: 251 tests run: 248 pass with 3 skipped (244 passed at the
-`08b9bfe` baseline plus four added tests; `AF_UNIX` unavailable,
-the POSIX-only private key mode test and the POSIX-only mlock test); the Linux clean-room gate runs both
-skipped paths. The mutation check catches all 225 listed guards and restores
+Expected on Windows: 259 tests run: 256 pass with 3 skipped (248 passed before
+the eight terminal-vault and optional-flow tests; `AF_UNIX` unavailable,
+the POSIX-only private key mode test and the POSIX-only mlock test); the three
+skips are platform-specific to Windows. The mutation check catches all 225 listed guards and restores
 every source file with a matching SHA-256; the wheel builds locally and
 exposes the `bubble-production-check` console script.
 

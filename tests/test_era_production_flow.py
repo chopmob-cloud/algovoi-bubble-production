@@ -116,3 +116,26 @@ def test_era_flow_refuses_era_above_bubble_limit():
 
     with pytest.raises(EF.EraFlowError, match="era exceeds supported maximum"):
         EF.run_era_flow(_example_profile(), era=BL.MAX_EPOCH + 1)
+
+
+def test_era_flow_terminal_custodian_path_is_optional_and_proven():
+    import era_destroy as ED
+
+    report = EF.run_era_flow(
+        _example_profile(),
+        terminal_custodian=ED.ReferenceCustodian(allow_insecure_sandbox=True),
+    )
+    checks = dict(report.checks)
+    for name in (
+        "terminal_era_custodian_round_trip",
+        "terminal_era_destroy_refused",
+        "terminal_era_backup_cannot_resurrect",
+    ):
+        assert checks[name] is True
+    EF.assert_era_flow(report)
+
+    with pytest.raises(EF.EraFlowError, match="terminal era flow refused"):
+        EF.run_era_flow(
+            _example_profile(),
+            terminal_custodian=object(),  # type: ignore[arg-type]
+        )

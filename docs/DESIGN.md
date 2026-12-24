@@ -155,8 +155,8 @@ production deployment to operate the broker and signer outside custodian hosts.
 
 ## Complete ERA flow (Phase 1 integration)
 
-`era_production_flow.py` wires the production overlays through the frozen ERA
-primitives:
+`era_production_flow.py` wires the production overlays through the pinned
+v1.0.1 ERA primitives:
 
 - Production profile gate before any root or share work.
 - Root split via frozen `era_custody.split_root`, reconstruction checks and
@@ -175,12 +175,20 @@ primitives:
   old/new cross-open refusals, and the disclosed old-ciphertext limit.
 - Era-vault store seal verification and shred refusal; destroying the random
   era key removes the stored copy, and root shares cannot rederive it.
+- Optional custodian-bound terminal branch (`terminal_custodian` argument):
+  `era_vault.TerminalEraVault` seals and opens the rotated era, destroys it
+  through `era_destroy`, refuses opens after destruction, and still refuses
+  after restoring a pre-destroy store-index backup. Terminal destruction holds
+  only with a real non-exportable custodian that has no restorable key backup;
+  `ReferenceCustodian` is an explicitly sandboxed test double.
 
-The Phase 1 flow is a local integration and test harness; Phases 2 and 3 add
+The base flow is a local integration and test harness; Phases 2 and 3 add
 the broker, audit, witness, ceremony and rotation controls as separate tested
 modules, integrated in `tests/test_phase23_integration.py`. It does not add
-destructive key erasure. Its report exposes every named check so a red-team
-probe can exercise the complete path rather than only isolated modules.
+key custody and does not change the legacy destructive-key-erasure limits; the
+optional terminal branch exercises custodian-bound destruction but supplies no
+real custodian. Its report exposes every named check so a red-team probe can
+exercise the complete path rather than only isolated modules.
 
 ## What is explicitly rejected or deferred
 

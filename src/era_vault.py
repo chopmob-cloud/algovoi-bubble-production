@@ -1,14 +1,16 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Threshold-custodied era key vault over the r12 epoch store.
+"""Era vault bindings over the r12 epoch store.
 
-Root shares never seal application data directly.  They derive a per-root,
-per-habitat vault key that only unlocks random per-era keys held by
-``EpochStore``; data is sealed under that random key with
-``bubble_life.seal``.  Era identity is bound by the store AAD and the
-bubble_life AAD, while habitat is bound into both the vault key and the
-bubble_life AAD.  Destroying the era entry therefore removes the only stored
-copy of the data key, while the root holders can still create fresh eras and
-read legacy root-derived blobs through ``era_custody``.
+The share-derived functions (``seal_with_shares``, ``open_with_shares`` and
+``destroy_era``) are the legacy ``EpochStore`` path: they derive a per-root,
+per-habitat vault key from root shares and cannot make terminal destruction
+claims against a retained root.
+
+``TerminalEraVault`` is the custodian-bound path added by Bubble v1.0.1. It
+keeps per-era keys only inside an injected ``EraDestroyCustodian`` and writes
+just a random store id and tombstones to the vault directory. It is terminal
+only with a real non-exportable custodian that has no restorable key backup;
+``ReferenceCustodian`` is a test double and is never a basis for a guarantee.
 """
 from __future__ import annotations
 
@@ -18,6 +20,7 @@ from typing import Any
 
 import bubble_life as BL
 import era_custody as EC
+import era_destroy as ED
 import epoch_store as ES
 
 VAULT_SUITE = "bubble-production-era-vault-v1"
@@ -128,11 +131,125 @@ def destroy_era(
     era: int,
     habitat: bytes,
 ) -> bool:
+    """Legacy share-derived vault destroy; not terminal against a retained root."""
     vault_key = _vault_key(shards, metadata, habitat=habitat)
     store = _open_store(store_path)
     try:
         return store.destroy(era, vault_key=vault_key)
     except ES.StoreError as exc:
         raise EraVaultError(f"era vault destroy failed: {exc}") from exc
+
+
+class TerminalEraVault:
+    """Custodian-bound era vault with terminal destroy support.
+
+    The vault directory holds only ``index.json`` (store id, era sets and
+    tombstones). The custodian is the sole key boundary. Supply a real
+    non-exportable custodian with no restorable key backup for a destruction
+    guarantee; ``era_destroy.ReferenceCustodian`` is for tests and demos only.
+    """
+
+    def __init__(
+        self,
+        store_path: str | Path,
+        *,
+        custodian: ED.EraDestroyCustodian,
+        window: int = VAULT_WINDOW,
+    ) -> None:
+        try:
+            self._store = ED.DestroyableEraStore(
+                str(store_path), custodian=custodian, window=window
+            )
+        except (ED.EraDestroyError, ED.CustodianError, OSError) as exc:
+            raise EraVaultError(f"era vault store refused: {exc}") from exc
+        self.window = window
+
+    @property
+    def store_id(self) -> bytes:
+        try:
+            return self._store.store_id
+        except (ED.EraDestroyError, ED.CustodianError) as exc:
+            raise EraVaultError(f"era vault store refused: {exc}") from exc
+
+    def create(self, era: int) -> None:
+        try:
+            self._store.create(era)
+        except (ED.EraDestroyError, ED.CustodianError) as exc:
+            raise EraVaultError(f"era vault create failed: {exc}") from exc
+
+    def seal(
+        self,
+        plaintext: bytes,
+        *,
+        era: int,
+        habitat: bytes,
+        epoch: int | None = None,
+    ) -> bytes:
+        if not isinstance(plaintext, (bytes, bytearray)):
+            raise EraVaultError("plaintext must be bytes")
+        epoch_value = era if epoch is None else epoch
+        try:
+            try:
+                return self._store.seal(
+                    era,
+                    bytes(plaintext),
+                    epoch=epoch_value,
+                    habitat=habitat,
+                )
+            except ED.EraUnknownError:
+                self._store.create(era)
+                return self._store.seal(
+                    era,
+                    bytes(plaintext),
+                    epoch=epoch_value,
+                    habitat=habitat,
+                )
+        except (ED.EraDestroyError, ED.CustodianError) as exc:
+            raise EraVaultError(f"era vault seal failed: {exc}") from exc
+
+    def open(
+        self,
+        blob: bytes,
+        *,
+        era: int,
+        habitat: bytes,
+        epoch: int | None = None,
+    ) -> bytes:
+        if not isinstance(blob, (bytes, bytearray)):
+            raise EraVaultError("blob must be bytes")
+        epoch_value = era if epoch is None else epoch
+        try:
+            return self._store.open_(
+                era,
+                bytes(blob),
+                epoch=epoch_value,
+                habitat=habitat,
+            )
+        except (ED.EraDestroyError, ED.CustodianError) as exc:
+            raise EraVaultError(f"era vault open failed: {exc}") from exc
+
+    def destroy(self, era: int) -> bool:
+        try:
+            return self._store.destroy(era)
+        except (ED.EraDestroyError, ED.CustodianError) as exc:
+            raise EraVaultError(f"era vault destroy failed: {exc}") from exc
+
+    def status(self, era: int) -> str:
+        try:
+            return self._store.status(era)
+        except (ED.EraDestroyError, ED.CustodianError) as exc:
+            raise EraVaultError(f"era vault status failed: {exc}") from exc
+
+    def eras(self) -> list[int]:
+        try:
+            return self._store.eras()
+        except (ED.EraDestroyError, ED.CustodianError) as exc:
+            raise EraVaultError(f"era vault eras failed: {exc}") from exc
+
+    def prune(self, current: int) -> list[int]:
+        try:
+            return self._store.prune(current)
+        except (ED.EraDestroyError, ED.CustodianError) as exc:
+            raise EraVaultError(f"era vault prune failed: {exc}") from exc
 
 

@@ -4,13 +4,13 @@
 [![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?logo=python&logoColor=white)](https://pypi.org/project/algovoi-bubble-production/)
 [![PyPI](https://img.shields.io/pypi/v/algovoi-bubble-production)](https://pypi.org/project/algovoi-bubble-production/)
 [![Bubble core v1.0.1](https://img.shields.io/badge/Bubble%20core-v1.0.1-238636)](https://github.com/chopmob-cloud/algovoi-bubble/releases/tag/v1.0.1)
-[![GitHub release](https://img.shields.io/github/v/release/chopmob-cloud/algovoi-bubble-production)](https://github.com/chopmob-cloud/algovoi-bubble-production/releases/tag/v0.1.1)
+[![GitHub release](https://img.shields.io/github/v/release/chopmob-cloud/algovoi-bubble-production)](https://github.com/chopmob-cloud/algovoi-bubble-production/releases/tag/v0.1.2)
 
 Additive production-strand implementation for the three ranked design slices.
 It consumes the pinned AlgoVoi Bubble v1.0.1 source without changing the ERA
 KDF, the seal format, or the independent I9 destruction path.
 
-**Status:** version 0.1.1 in a private repository since 2026-12-24; PyPI 0.1.0
+**Status:** version 0.1.2 in a private repository since 2026-12-24; PyPI 0.1.0
 remains yanked and no new package was published. Separate
 from the v1.0.1 core release and its evidence bundle. It requires the pinned
 Bubble v1.0.1 source (`da3bfef`, tag point `c6ee5ba`) via `BUBBLE_SRC`;

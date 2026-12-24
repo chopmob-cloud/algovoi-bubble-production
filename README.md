@@ -6,7 +6,7 @@
 [![Bubble core v1.0.1](https://img.shields.io/badge/Bubble%20core-v1.0.1-238636)](https://github.com/chopmob-cloud/algovoi-bubble/releases/tag/v1.0.1)
 [![GitHub release](https://img.shields.io/github/v/release/chopmob-cloud/algovoi-bubble-production)](https://github.com/chopmob-cloud/algovoi-bubble-production/releases/tag/v0.1.2)
 
-Additive production-strand implementation for the three ranked design slices.
+Additive production-strand implementation for the ranked design slices.
 It consumes the pinned AlgoVoi Bubble v1.0.1 source without changing the ERA
 KDF, the seal format, or the independent I9 destruction path.
 
@@ -51,7 +51,7 @@ shadow-pilot status is recorded in `docs/SHADOW-PILOT.md`.
    check passes.
 5. **Complete ERA production flow** (`era_production_flow.py`) — wires the
    production overlays through pinned Bubble ERA primitives end to end:
-   profile gate, 3-of-n root split, custodians and anchored surfacing,
+   profile gate, k-of-n root split, custodians and anchored surfacing,
    amphibious quorum, `era_custody` reconstruction and the era vault
    (`EpochStore.create()` plus `bubble_life.seal()`), `era_kdf` field binding,
    germline-approved rotation, new split and re-seal, old/new root separation,

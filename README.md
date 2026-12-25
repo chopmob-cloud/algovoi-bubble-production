@@ -196,6 +196,7 @@ Part of the AlgoVoi **security** category — [browse the security category](htt
 
 - [`algovoi-bubble`](https://github.com/chopmob-cloud/algovoi-bubble): the Bubble protocol reference release (v1.0.1 current)
 - [`algovoi-bubble-production-ts`](https://github.com/chopmob-cloud/algovoi-bubble-production-ts): TypeScript port of the post-v1 production overlays, bound to the pinned v1.0.1 core
+- [`algovoi-bubble-production-go`](https://github.com/chopmob-cloud/algovoi-bubble-production-go): Go port of the post-v1 production overlays, bound to the pinned v1.0.1 core
 - [`algovoi-agent-trust-bench`](https://github.com/chopmob-cloud/algovoi-agent-trust-bench): the open adversarial x402 security test suite
 - [`algovoi-secure-hub`](https://github.com/chopmob-cloud/algovoi-secure-hub): the self-hosted security and trust hub
 - [`algovoi-advisories`](https://github.com/chopmob-cloud/algovoi-advisories): Public security advisories for AlgoVoi software and services

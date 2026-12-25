@@ -2,8 +2,8 @@
 
 This package is deliberately small: its wheel declares only
 `cryptography==51.0.1`, with `cffi==2.0.0` pinned in `requirements.lock`. The
-pinned public Bubble v1.0.1 source that supplies PQC primitives is a separate
-pinned input and is not vendored into this repository.
+pinned Bubble v1.0.1 source that supplies PQC primitives is a separate pinned
+input and is not vendored into this repository.
 
 ## Gate
 
@@ -42,9 +42,9 @@ gate prints `ARTEFACT_AUDIT ok` only when both artefacts pass.
 
 **No artefact is published for 0.1.2.** The build and scan gate runs locally
 before any release. PyPI 0.1.0 remains a yanked release (an exact `==0.1.0` pin
-can still resolve it) and the 0.1.2 source release is private; no new package
-was published to PyPI or npm. The previously published 0.1.0 sdist contains GNU
-tar headers and PyPI accepted it with a deprecation notice; that yanked 0.1.0
+can still resolve it); no new package was published to PyPI or npm. The
+previously published 0.1.0 sdist contains GNU tar headers and PyPI accepted it
+with a deprecation notice; that yanked 0.1.0
 artefact remains unchanged. Future builds use pax tar format. The v1.0.0 release
 was updated in place to r12 + F4/F5: code `84a9320`, tag point `9c0b1843`,
 wheel sha256

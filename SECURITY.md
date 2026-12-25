@@ -47,5 +47,5 @@ follows the advisory once a fix is available.
 ## Supported versions
 
 Only the current `main` branch is supported while the production line is under
-development. The frozen public `algovoi-bubble` v1.0.1 release is supported in
+development. The frozen `algovoi-bubble` v1.0.1 release is supported in
 its own repository.

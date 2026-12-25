@@ -10,7 +10,7 @@ Additive production-strand implementation for the ranked design slices.
 It consumes the pinned AlgoVoi Bubble v1.0.1 source without changing the ERA
 KDF, the seal format, or the independent I9 destruction path.
 
-**Status:** version 0.1.2 in a private repository since 2026-12-24; PyPI 0.1.0
+**Status:** version 0.1.2; PyPI 0.1.0
 remains yanked and no new package was published. Separate
 from the v1.0.1 core release and its evidence bundle. It requires the pinned
 Bubble v1.0.1 source (`da3bfef`, tag point `c6ee5ba`) via `BUBBLE_SRC`;

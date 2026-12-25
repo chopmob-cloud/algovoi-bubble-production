@@ -2,9 +2,9 @@
 
 ## Scope
 
-This private repository develops the optional post-v1 production control layer
-around the frozen AlgoVoi Bubble v1.0.0 core. It is under development and is
-not published as a release.
+This repository develops the optional post-v1 production control layer
+around the frozen AlgoVoi Bubble v1.0.1 core. It is under development; PyPI
+0.1.0 remains yanked and no new package has been published.
 
 In scope:
 
@@ -47,5 +47,5 @@ follows the advisory once a fix is available.
 ## Supported versions
 
 Only the current `main` branch is supported while the production line is under
-development. The frozen public `algovoi-bubble` v1.0.0 release is supported in
+development. The frozen public `algovoi-bubble` v1.0.1 release is supported in
 its own repository.
